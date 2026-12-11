@@ -1,30 +1,57 @@
-# NJ GP v1.1 — Painel de testes para os teus jogos (Roblox Studio)
+# NJ GP v2.0 — Painel de testes para os teus jogos (Roblox)
 
-Painel inspirado no layout do ksx's Panel v4.0.4 do vídeo, mas feito do zero, em Luau, **só para testar os teus próprios jogos**.
+Painel compacto, **mobile-first**, inspirado no layout do ksx's Panel v4.0.4 do vídeo, mas feito do zero, em Luau, **só para testar os teus próprios jogos**.
 
-Não tem antiban, não tem bypass, não tem loadstring externo, não é cheat universal.
+Não tem antiban, não tem bypass, não tem loadstring dentro do código, não é cheat universal.
+
+## Visual novo (v2.0)
+
+- **Pequenininho pra celular:** painel de 330×250, texto 12–13, botões de 30px — não cobre a tela do telefone.
+- **Pretinho meio transparente:** fundo preto com transparência 0.25, detalhe roxo, cantos arredondados.
+- **Tudo rolável:** sidebar e todas as abas rolam — nada fica preso ou cortado, rola até Animações, Emphasis, etc.
+- **Entrada com notificação:** ao executar aparece um toast **"💀 NJ GP entrou"**, toca um sonzinho, espera ~1,5s e o painel abre.
+- **Minimizar:** o "–" esconde o painel e mostra um **botãozinho redondo "💀" no lado da tela**. Toca nele e o painel volta; "–" de novo esconde. RightShift (PC) também abre/fecha.
 
 ## O que tem
 
-- **Início:** Fly, NoClip, Invisible, ESP (jogadores + NPCs do teu jogo), Teleport: Spawn, Reset Personagem, jogadores online e data
-  - **CtrlClickTP:** com o toggle ligado, segura Ctrl e clica no mapa para teleportar o teu personagem para lá
-  - **Selfie:** camera na frente do rosto para foto / teste de camera; desligar restaura a camera normal
-  - **Flashback:** botão Salvar guarda a posição atual, botão Voltar retorna a ela; a posição também é salva automaticamente a cada 10 segundos
-- **Personagem:** Walk Speed (16 a 200), Jump Power (50 a 500), Fly Speed (10 a 150), reset
-- **Target:** clica num jogador para selecionar; **Teleport** para o selecionado e **Spectate** (camera segue o jogador selecionado; desligar volta para o teu personagem)
-- **Animations:** Spin, Anim Speed (1 a 5), emotes Wave / Dance / Cheer / Laugh / Point / Sit
-  - **Auto Piano:** teclado com 7 teclas (C D E F G A B), cada uma toca um tom (som interno do Roblox, com pcall); botão **Auto Play** toca a sequência C-E-G-C
-- **Emphasis:** Grow (+) / Shrink (-) / Reset (1x) do tamanho do personagem, via BodyScale (só R15, com pcall; em R6 não faz nada)
-- **More:** Teleports rápidos — edita os `Vector3` no código para os pontos do teu mapa — e **Gravity** (0 a 300, padrão 196.2)
-- **About:** sobre o painel
+- **Início:** Fly, NoClip, Invisible, ESP, CtrlClickTP, Selfie, Teleport: Spawn, Reset Personagem, Flashback (Salvar/Voltar + auto-save a cada 10s)
+  - **CtrlClickTP:** PC segura Ctrl e clica; no celular é só tocar no mapa (o toque já é o clique).
+  - **Selfie:** câmera na frente do rosto; desligar restaura a câmera normal.
+- **Personagem:** Walk Speed (16–200), Jump Power (50–500), Fly Speed (10–150), **Homem-Aranha** (sobe parede quando anda encostado nela), **Magnet** (puxa coisas soltas até ~20 studs), **Furacão** (gira as coisas soltas ao teu redor), **Virar Monstro** (cresce ~2,5x + corre mais rápido), Reset Speed/Jump
+- **Target:** lista de jogadores (rola junto com a aba); clica num jogador para selecionar.
+  - **Teleport p/ selecionado:** espera o personagem do alvo, tenta até 3x, avisa se não conseguir.
+  - **Spectate:** a câmera segue o alvo e continua seguindo mesmo se ele respawnar; desligar volta pra ti.
+  - **Grudar / Montar:** **Na cabeça** (fica em cima da cabeça do alvo), **Nas costas (mochila)**, **Seguir** (anda atrás dele), **Soltar**. Desgruda sozinho se o alvo sair.
+- **Animações:** Spin, Anim Speed (1–5), **painel de emotes** com todos os emotes padrão do Roblox — Wave, Dance, Dance 2, Dance 3, Cheer, Laugh, Point, Sit, Sleep, Bow, Salute, Clap — mais botão **Parar emote**.
+  - **Auto Piano:** teclado com 7 teclas (C D E F G A B) + **Auto Play: C-E-G-C**.
+- **Emphasis:** Grow (+) / Shrink (−) / Reset (1x) do tamanho, via BodyScale (só R15; em R6 não faz nada e não dá erro).
+- **Mais:** Teleports rápidos (edita os `Vector3` no código p/ os pontos do teu mapa) e **Gravity** (0–300, padrão 196.2).
+- **Sobre:** sobre o painel.
 
-Tecla **RightShift** abre / fecha o painel. Arrasta pela barra de cima. X fecha, - minimiza.
+## O que foi arrumado na v2.0 (bugs da v1.1)
+
+- **Teleport p/ jogador:** agora espera o personagem do alvo existir, verifica se ele está vivo, tenta até 3 vezes e avisa se falhar. Antes falhava silencioso quando o alvo estava respawnando.
+- **Spectate:** agora é um loop que mantém a câmera no alvo — antes era uma atribuição única que se perdia no respawn do alvo ou na troca de alvo.
+- **Todos os botões:** auditados um por um — cada handler re-busca o personagem/humanoid/root na hora (nunca guarda personagem morto), tudo dentro de `pcall`, nada quebra o painel se uma função falhar.
+- **Fly no celular:** agora usa o joystick do celular (`Humanoid.MoveDirection`) + pulo pra subir. Antes só funcionava bem com WASD de PC.
+- **Slider:** arrastar funciona com toque também, não só com mouse.
+- **Painel de emotes:** agora é rolável — antes os últimos emotes ficavam cortados.
 
 ## Funções do KSX puladas de propósito
 
 - **JerkOff e FaceBang:** conteúdo sexualizado, não entram aqui.
 - **Fling / Bring em outros jogadores:** empurrar ou puxar outros jogadores sem consentimento é griefing, não entra aqui.
 - **Antiban / undetectable:** evasão de ban, não entra aqui.
+
+## Loadstring (pra mandar pro povo testar)
+
+Copia e cola só isso no Delta, dentro do teu jogo, em servidor privado:
+
+```lua
+loadstring(game:HttpGet("https://raw.githubusercontent.com/jeanvicen/linha-morta/main/NJ_GP.lua"))()
+```
+
+O link foi verificado: responde 200 e baixa as 1.225 linhas da v2.0. Se o código for atualizado no GitHub, o mesmo loadstring já pega a versão nova.
 
 ## Como usar no Roblox Studio (recomendado)
 
@@ -37,18 +64,8 @@ Tecla **RightShift** abre / fecha o painel. Arrasta pela barra de cima. X fecha,
 ## Como usar com o Delta (só nos teus jogos, servidor privado)
 
 1. Entra no teu jogo, num servidor privado só teu
-2. Abre o Delta, cola o conteúdo de `NJ_GP.lua` e aperta Execute
-3. O painel abre na tela
-
-## Como mandar para o povo testar nos teus jogos
-
-O código em si (`NJ_GP.lua`) é um script para colar no Roblox Studio ou no Delta. Ele **não** é um link `loadstring` — o NJ GP não baixa nada da internet, e isso é de propósito, por segurança.
-
-Para o povo testar, o caminho é:
-
-1. **Publica o NJ GP num repositório teu no GitHub** (o pai vai escolher um repo que tu não usa e colocar o código lá) — ex.: `jeanvicen/nj-gp`, com `NJ_GP.lua` e este `README.md`.
-2. **Manda o link do repositório** para quem vai testar, junto com estas instruções: abrir o link, copiar o `NJ_GP.lua`, colar no Delta e executar **dentro do teu jogo, em servidor privado**.
-3. **Ou, melhor ainda, embute o painel no teu jogo:** cola o código num `LocalScript` em `StarterPlayerScripts` no Roblox Studio e publica o jogo. Aí quem entrar no teu jogo já vê o painel, sem precisar colar nada.
+2. Abre o Delta, cola o loadstring acima e aperta Execute
+3. Aparece "💀 NJ GP entrou", toca o som e o painel abre
 
 ## Editar os teleports
 
