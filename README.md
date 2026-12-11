@@ -1,4 +1,4 @@
-# NJ GP v3.1 💀
+# NJ GP v3.2 💀
 
 Painel compacto para celular, preto semi-transparente e vermelho.
 Só poderes do **teu próprio personagem** — funciona via Delta em
@@ -19,7 +19,7 @@ loadstring(game:HttpGet("https://raw.githubusercontent.com/jeanvicen/linha-morta
    caveirinha redonda perto do botão de pular — aperta ela e o
    painel volta. No PC, RightShift também abre/fecha.
 
-## Abas (só 3)
+## Abas (só 2: Poderes e Avatar — a Visão agora fica dentro de Poderes)
 
 ### Poderes
 - **Voar** — voa **na direção que a câmera olha**: joystick para
@@ -50,8 +50,6 @@ loadstring(game:HttpGet("https://raw.githubusercontent.com/jeanvicen/linha-morta
 - **Gravidade** — slider 0–300.
 - **Sons de Terror** — toca um som de terror em loop no teu
   personagem; quem estiver perto escuta. Desliga para parar.
-
-### Visão
 - **Ver Jogadores (ESP)** — marca **todos os jogadores do mapa**:
   Highlight vermelho no corpo + placa em cima da cabeça com o
   **nome, a distância em studs e a vida**, visível de longe.

@@ -1,5 +1,5 @@
 -- ============================================================
---  NJ GP v3.1  |  So poderes do TEU personagem
+--  NJ GP v3.2  |  So poderes do TEU personagem
 --  Mobile-first: pequeno, preto semi-transparente, vermelho.
 --  So muda o TEU personagem (coisas do cliente): voar,
 --  velocidade, pulo, atravessar parede, Homem-Aranha,
@@ -270,7 +270,7 @@ local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -80, 1, 0)
 title.Position = UDim2.new(0, 10, 0, 0)
 title.BackgroundTransparency = 1
-title.Text = "💀 NJ GP  v3.1"
+title.Text = "💀 NJ GP  v3.2"
 title.Font = Enum.Font.GothamBold
 title.TextSize = 13
 title.TextColor3 = C.text
@@ -393,7 +393,7 @@ local function showTab(name)
 	end
 end
 
-local tabNames = {"Poderes", "Visão", "Avatar"}
+local tabNames = {"Poderes", "Avatar"}
 for _, n in ipairs(tabNames) do makeTab(n) makeTabButton(n) end
 for _, n in ipairs(tabNames) do
 	tabButtons[n].MouseButton1Click:Connect(function() showTab(n) end)
@@ -1097,7 +1097,7 @@ local function restoreAvatar()
 end
 
 -- ============================================================
--- ABAS (so 3: Poderes, Visão, Avatar)
+-- ABAS (so 2: Poderes, Avatar — Visão agora fica dentro de Poderes)
 -- ============================================================
 -- PODERES
 do
@@ -1157,17 +1157,12 @@ do
 		state.gravity = v
 		workspace.Gravity = v
 	end)
-	addLabel(tab, "Sons de terror:")
-	addToggle(tab, "Sons de Terror", function() return state.horror end, toggleHorror)
-	addSub(tab, "Toca um som de terror em loop no teu personagem — os outros jogadores perto de ti escutam. Desliga p/ parar o som. Funciona melhor nos teus jogos.")
-end
-
--- VISÃO
-do
-	local tab = tabs["Visão"]
 	addLabel(tab, "Ver jogadores (ESP):")
 	addToggle(tab, "Ver Jogadores", function() return state.esp end, toggleESP)
 	addSub(tab, "Mostra TODOS os jogadores do mapa: uma marca vermelha no corpo e uma placa em cima da cabeça com o NOME, a DISTÂNCIA em studs e a VIDA, visível de longe. Atualiza sozinho quando alguém entra ou sai.")
+	addLabel(tab, "Sons de terror:")
+	addToggle(tab, "Sons de Terror", function() return state.horror end, toggleHorror)
+	addSub(tab, "Toca um som de terror em loop no teu personagem — os outros jogadores perto de ti escutam. Desliga p/ parar o som. Funciona melhor nos teus jogos.")
 end
 
 -- AVATAR
@@ -1241,7 +1236,7 @@ end)
 -- 1) tela de carregamento ~2.5s (bolinhas + barra + @0neajx)
 -- 2) some o loading, aparece o toast "NJ GP entrou" e toca o sinal alto
 -- 3) abre o painel
-print("[NJ GP] v3.1 carregado.")
+print("[NJ GP] v3.2 carregado.")
 local loadDots = {"Carregando.", "Carregando..", "Carregando..."}
 for i = 1, 25 do
 	loadingLabel.Text = loadDots[(i % 3) + 1]
