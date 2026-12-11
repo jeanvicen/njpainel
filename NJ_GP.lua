@@ -1,5 +1,5 @@
 -- ============================================================
---  NJ GP v3.0  |  So poderes do TEU personagem
+--  NJ GP v3.1  |  So poderes do TEU personagem
 --  Mobile-first: pequeno, preto semi-transparente, vermelho.
 --  So muda o TEU personagem (coisas do cliente): voar,
 --  velocidade, pulo, atravessar parede, Homem-Aranha,
@@ -270,7 +270,7 @@ local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -80, 1, 0)
 title.Position = UDim2.new(0, 10, 0, 0)
 title.BackgroundTransparency = 1
-title.Text = "💀 NJ GP  v3.0"
+title.Text = "💀 NJ GP  v3.1"
 title.Font = Enum.Font.GothamBold
 title.TextSize = 13
 title.TextColor3 = C.text
@@ -537,29 +537,51 @@ local function setJumpPower(v)
 	safe(function() getHumanoid().JumpPower = v end)
 end
 
--- ---------- VOAR (reescrito p/ celular, v3.0) ----------
--- Segue a camera e o joystick: Humanoid.MoveDirection ja vem no
--- espaco do mundo e ja e relativo a camera no celular, entao o
--- joystick empurra p/ frente = voa p/ onde tu ta olhando.
--- WASD no PC como reforco. Sobe com o botao de pular, desce com
--- Ctrl (PC). Aceleracao suave (lerp da velocidade) e inclinacao
--- p/ frente enquanto voa + balanco leve, p/ nao ficar duro —
--- os outros jogadores veem o personagem voando inclinado.
--- Desligar destroi BodyVelocity/BodyGyro e volta a andar normal.
+-- ---------- VOAR (direcao da CAMERA, v3.1) ----------
+-- BUG DA v3.0 (por isso nao funcionava no celular): a velocidade
+-- era montada com Vector3.new(move.X, 0, move.Z) — o Y da camera
+-- era JOGADO FORA. Olhar p/ baixo ou p/ cima nao fazia nada, so
+-- o botao de pular subia. Alem disso, o Humanoid brigava com o
+-- voo (PlatformStand era setado 1x so, e nunca ia p/ Physics).
+-- v3.1: voa NA DIRECAO QUE A CAMERA OLHA. Joystick p/ frente =
+-- voa p/ onde tu ta olhando: olhando p/ baixo, DESCE; olhando
+-- p/ cima, SOBE; olhando p/ frente, vai reto. Joystick p/ os
+-- lados = voa p/ os lados (relativo a camera). Pular da um
+-- empurrao extra p/ cima, Ctrl (PC) desce. Aceleracao suave
+-- (lerp) + inclinacao p/ frente + balanco leve, p/ nao ficar
+-- duro — os outros jogadores veem o personagem voando inclinado.
+-- PlatformStand + estado Physics sao reafirmados todo tick, e
+-- BodyVelocity/BodyGyro sao recriados se sumirem (respawn).
+-- Desligar destroi tudo e volta a andar normal.
+local function createFlyParts(root)
+	local bv = root:FindFirstChild("NJGP_FlyVelocity")
+	if not bv then
+		bv = Instance.new("BodyVelocity")
+		bv.Name = "NJGP_FlyVelocity"
+		bv.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
+		bv.Velocity = Vector3.new(0, 0, 0)
+		bv.Parent = root
+	end
+	local bg = root:FindFirstChild("NJGP_FlyGyro")
+	if not bg then
+		bg = Instance.new("BodyGyro")
+		bg.Name = "NJGP_FlyGyro"
+		bg.MaxTorque = Vector3.new(math.huge, math.huge, math.huge)
+		bg.Parent = root
+	end
+	return bv, bg
+end
 local function startFlyPhysics()
 	safe(function()
 		local root = getRoot()
 		local hum = getHumanoid()
 		hum.PlatformStand = true
-		local bv = root:FindFirstChild("NJGP_FlyVelocity") or Instance.new("BodyVelocity")
-		bv.Name = "NJGP_FlyVelocity"
-		bv.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
-		bv.Velocity = Vector3.new(0, 0, 0)
-		bv.Parent = root
-		local bg = root:FindFirstChild("NJGP_FlyGyro") or Instance.new("BodyGyro")
-		bg.Name = "NJGP_FlyGyro"
-		bg.MaxTorque = Vector3.new(math.huge, math.huge, math.huge)
-		bg.Parent = root
+		-- Humanoid em Physics: ele para de brigar com o voo
+		-- (gravidade / andar). Guardado: no mock nao existe.
+		if Enum.HumanoidStateType then
+			safe(function() hum:ChangeState(Enum.HumanoidStateType.Physics) end)
+		end
+		createFlyParts(root)
 	end)
 	if flyConn then flyConn:Disconnect() end
 	local curVel = Vector3.new(0, 0, 0)
@@ -574,36 +596,65 @@ local function startFlyPhysics()
 		local cam = workspace.CurrentCamera
 		if not cam then return end
 		local hum2 = char:FindFirstChildOfClass("Humanoid")
+		-- reafirma todo tick: o Humanoid reseta PlatformStand sozinho
+		if hum2 then hum2.PlatformStand = true end
+		-- recria as pecas se sumiram (respawn / destruidas)
+		local b, g = createFlyParts(r2)
+		local camLook = cam.CFrame.LookVector
+		local camRight = cam.CFrame.RightVector
+		-- joystick: MoveDirection ja vem no espaco do mundo e ja e
+		-- relativo a camera no celular (frente = frente da camera)
 		local move = Vector3.new(0, 0, 0)
 		if hum2 then move = hum2.MoveDirection end
-		-- teclado (PC) como reforco, relativo a camera
-		if UserInputService:IsKeyDown(Enum.KeyCode.W) then move = move + cam.CFrame.LookVector end
-		if UserInputService:IsKeyDown(Enum.KeyCode.S) then move = move - cam.CFrame.LookVector end
-		if UserInputService:IsKeyDown(Enum.KeyCode.A) then move = move - cam.CFrame.RightVector end
-		if UserInputService:IsKeyDown(Enum.KeyCode.D) then move = move + cam.CFrame.RightVector end
-		if move.Magnitude > 1 then move = move.Unit end
+		-- decompom o joystick em frente / lado, relativos a camera
+		-- (plano horizontal; a vertical vem do pitch da camera)
+		local flat = Vector3.new(camLook.X, 0, camLook.Z)
+		local flatMag = flat.Magnitude
+		local fwdAmt, strafeAmt = 0, 0
+		if flatMag > 0.15 then
+			flat = flat.Unit
+			fwdAmt = move:Dot(flat)
+			strafeAmt = move:Dot(camRight)
+		else
+			-- camera quase na vertical (olhando reto p/ cima ou
+			-- p/ baixo): nao existe "frente horizontal", entao
+			-- qualquer empurrao do joystick = na direcao da camera
+			fwdAmt = move.Magnitude
+			strafeAmt = 0
+		end
+		-- teclado (PC): W/S frente/tras, A/D lados
+		if UserInputService:IsKeyDown(Enum.KeyCode.W) then fwdAmt = fwdAmt + 1 end
+		if UserInputService:IsKeyDown(Enum.KeyCode.S) then fwdAmt = fwdAmt - 1 end
+		if UserInputService:IsKeyDown(Enum.KeyCode.D) then strafeAmt = strafeAmt + 1 end
+		if UserInputService:IsKeyDown(Enum.KeyCode.A) then strafeAmt = strafeAmt - 1 end
+		fwdAmt = math.clamp(fwdAmt, -1, 1)
+		strafeAmt = math.clamp(strafeAmt, -1, 1)
+		-- pular = empurrao extra p/ cima, Ctrl (PC) = descer
 		local up = 0
 		if UserInputService:IsKeyDown(Enum.KeyCode.Space) or flyUp then up = up + 1 end
 		if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) then up = up - 1 end
-		-- alvo: horizontal do joystick + vertical do pulo, com
-		-- balanco leve (bob) p/ o voo nao ficar duro
-		local target = Vector3.new(move.X, 0, move.Z) * state.flySpeed
+		-- DIRECAO DO VOO = direcao da camera:
+		-- horizontal do joystick + VERTICAL DO PITCH DA CAMERA.
+		-- Olhando p/ baixo (camLook.Y < 0) com joystick p/ frente
+		-- = desce; olhando p/ cima = sobe. Sem joystick, paira.
+		local target
+		if flatMag <= 0.15 and fwdAmt ~= 0 then
+			target = camLook * fwdAmt * state.flySpeed
+		else
+			local horiz = flat * fwdAmt + camRight * strafeAmt
+			target = horiz * state.flySpeed
+				+ Vector3.new(0, camLook.Y * fwdAmt * state.flySpeed, 0)
+		end
 		target = target + Vector3.new(0, up * state.flySpeed, 0)
-		if move.Magnitude > 0.1 or up ~= 0 then
+		if fwdAmt ~= 0 or strafeAmt ~= 0 or up ~= 0 then
 			target = target + Vector3.new(0, math.sin(t * 3) * 2, 0)
 		end
 		-- aceleracao / desaceleracao suave (lerp)
 		curVel = curVel:Lerp(target, math.clamp(dt * 8, 0, 1))
-		local b = r2:FindFirstChild("NJGP_FlyVelocity")
 		if b then b.Velocity = curVel end
 		-- inclina p/ frente enquanto voa (quanto mais rapido, mais inclina)
-		local g = r2:FindFirstChild("NJGP_FlyGyro")
 		if g then
-			local fwd = 0
-			if move.Magnitude > 0.1 then
-				fwd = move:Dot(cam.CFrame.LookVector)
-			end
-			local tilt = CFrame.Angles(math.rad(-14 * math.clamp(fwd, -1, 1)), 0, 0)
+			local tilt = CFrame.Angles(math.rad(-14 * fwdAmt), 0, 0)
 			g.CFrame = cam.CFrame * tilt
 		end
 	end)
@@ -614,7 +665,12 @@ local function stopFlyPhysics()
 	if not char then return end
 	local root = char:FindFirstChild("HumanoidRootPart")
 	local hum = char:FindFirstChildOfClass("Humanoid")
-	if hum then hum.PlatformStand = false end
+	if hum then
+		hum.PlatformStand = false
+		if Enum.HumanoidStateType then
+			safe(function() hum:ChangeState(Enum.HumanoidStateType.GettingUp) end)
+		end
+	end
 	if root then
 		local bv = root:FindFirstChild("NJGP_FlyVelocity")
 		if bv then bv:Destroy() end
@@ -1185,7 +1241,7 @@ end)
 -- 1) tela de carregamento ~2.5s (bolinhas + barra + @0neajx)
 -- 2) some o loading, aparece o toast "NJ GP entrou" e toca o sinal alto
 -- 3) abre o painel
-print("[NJ GP] v3.0 carregado.")
+print("[NJ GP] v3.1 carregado.")
 local loadDots = {"Carregando.", "Carregando..", "Carregando..."}
 for i = 1, 25 do
 	loadingLabel.Text = loadDots[(i % 3) + 1]

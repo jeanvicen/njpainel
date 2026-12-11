@@ -1,4 +1,4 @@
-# NJ GP v3.0 💀
+# NJ GP v3.1 💀
 
 Painel compacto para celular, preto semi-transparente e vermelho.
 Só poderes do **teu próprio personagem** — funciona via Delta em
@@ -22,11 +22,14 @@ loadstring(game:HttpGet("https://raw.githubusercontent.com/jeanvicen/linha-morta
 ## Abas (só 3)
 
 ### Poderes
-- **Voar** — segue a câmera e o joystick: empurra o joystick para
-  frente e voa para onde tu está olhando; botão de pular sobe.
-  Vai e volta suave (aceleração gradual), inclina para frente
-  enquanto voa e tem um balanço leve — não fica duro, os outros
-  jogadores veem o voo. Slider de velocidade de voo.
+- **Voar** — voa **na direção que a câmera olha**: joystick para
+  frente e ele voa para onde tu está olhando — olhando para baixo,
+  **desce**; olhando para cima, **sobe**; olhando para frente, vai
+  reto. Joystick para os lados voa para os lados. Botão de pular dá
+  um empurrão extra para cima. Vai e volta suave (aceleração
+  gradual), inclina para frente enquanto voa e tem um balanço leve
+  — não fica duro, os outros jogadores veem o voo. Slider de
+  velocidade de voo.
 - **Velocidade** — slider 16–250 + botões Normal 16 / Rápido 100 /
   Muito Rápido 200.
 - **Super Pulo** — slider 50–500 + botões Normal 50 / Alto 200 /
@@ -84,11 +87,14 @@ outros jogadores, nem antiban.
   Homem-Aranha** mexem só no teu personagem, por isso funcionam
   em qualquer jogo via Delta.
 
-## Teste local (v3.0)
+## Teste local (v3.1)
 
 Testado com Luau 0.749 real + mock do Roblox
-(`/tmp/njgp-test/`): **70 PASS / 0 FAIL** — todos os botões
-ligados e desligados, voo com joystick, sliders, Homem-Aranha
+(`/tmp/njgp-test/`): **75 PASS / 0 FAIL** — todos os botões
+ligados e desligados, voo com joystick, **voo seguindo a direção
+da câmera (desce olhando para baixo, sobe olhando para cima, reto
+olhando para frente, para o lado com o joystick, paira sem
+joystick)**, voo sobrevivendo ao respawn, sliders, Homem-Aranha
 na parede e no teto, invisível (partes + rosto + acessório),
 tamanho via ScaleTo, ESP com nome/distância/vida, clone de
 avatar, sons de terror, loading, caveira e respawn.
