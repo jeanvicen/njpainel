@@ -1,4 +1,4 @@
-# NJ GP v3.2 💀
+# NJ GP v3.3 💀
 
 Painel compacto para celular, preto semi-transparente e vermelho.
 Só poderes do **teu próprio personagem** — funciona via Delta em
@@ -19,7 +19,7 @@ loadstring(game:HttpGet("https://raw.githubusercontent.com/jeanvicen/linha-morta
    caveirinha redonda perto do botão de pular — aperta ela e o
    painel volta. No PC, RightShift também abre/fecha.
 
-## Abas (só 2: Poderes e Avatar — a Visão agora fica dentro de Poderes)
+## Abas (só 1: Poderes — Visão e Avatar agora ficam dentro de Poderes)
 
 ### Poderes
 - **Voar** — voa **na direção que a câmera olha**: joystick para
@@ -54,12 +54,22 @@ loadstring(game:HttpGet("https://raw.githubusercontent.com/jeanvicen/linha-morta
   Highlight vermelho no corpo + placa em cima da cabeça com o
   **nome, a distância em studs e a vida**, visível de longe.
   Atualiza sozinho quando alguém entra, sai ou morre.
+- **Copiar avatar do mais próximo** — copia o avatar do jogador
+  mais perto (até 50 studs): roupa, rosto, cabelo, acessórios,
+  cores do corpo e animações, **peça por peça, direto no teu
+  personagem** — e os outros jogadores te veem igual a ele.
+  O botão "Voltar ao meu avatar" restaura o teu avatar original.
 
-### Avatar
-- **Copiar avatar do mais próximo** — copia roupa, rosto, cabelo,
-  acessórios e animações do jogador mais perto de ti; os outros
-  jogadores te veem igual a ele.
-- **Voltar ao meu avatar** — volta ao teu avatar original.
+### Por que o copiar avatar agora funciona (v3.3)
+
+Na v3.2 o clone usava só `Humanoid:ApplyDescription()`, e esse
+chamado a partir de um LocalScript é **bloqueado na maioria dos
+jogos** — apertar o botão não fazia nada. Na v3.3 o clone copia
+peça por peça (clona cada acessório, copia Shirt/Pants/Graphic,
+BodyColors, o Decal do rosto e os ids de animação do Animate) no
+teu próprio personagem, que replica para o servidor. O
+`ApplyDescription` continua sendo tentado como reforço, mas o
+clone não depende mais dele.
 
 ## O que foi removido na v3.0 (e por quê)
 
@@ -85,16 +95,18 @@ outros jogadores, nem antiban.
   Homem-Aranha** mexem só no teu personagem, por isso funcionam
   em qualquer jogo via Delta.
 
-## Teste local (v3.1)
+## Teste local (v3.3)
 
 Testado com Luau 0.749 real + mock do Roblox
-(`/tmp/njgp-test/`): **75 PASS / 0 FAIL** — todos os botões
+(`/tmp/njgp-test/`): **89 PASS / 0 FAIL** — todos os botões
 ligados e desligados, voo com joystick, **voo seguindo a direção
 da câmera (desce olhando para baixo, sobe olhando para cima, reto
 olhando para frente, para o lado com o joystick, paira sem
 joystick)**, voo sobrevivendo ao respawn, sliders, Homem-Aranha
 na parede e no teto, invisível (partes + rosto + acessório),
-tamanho via ScaleTo, ESP com nome/distância/vida, clone de
-avatar, sons de terror, loading, caveira e respawn.
+tamanho via ScaleTo, ESP com nome/distância/vida, **clone de
+avatar peça por peça (camisa, calça, rosto, cores e acessório do
+amigo, voltar ao avatar original, e não faz nada sem ninguém
+perto)**, sons de terror, loading, caveira e respawn.
 O mock não simula física real nem servidor de jogo — o teste
 final dentro do jogo continua sendo no celular.

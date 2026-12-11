@@ -1,5 +1,5 @@
 -- ============================================================
---  NJ GP v3.2  |  So poderes do TEU personagem
+--  NJ GP v3.3  |  So poderes do TEU personagem
 --  Mobile-first: pequeno, preto semi-transparente, vermelho.
 --  So muda o TEU personagem (coisas do cliente): voar,
 --  velocidade, pulo, atravessar parede, Homem-Aranha,
@@ -270,7 +270,7 @@ local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -80, 1, 0)
 title.Position = UDim2.new(0, 10, 0, 0)
 title.BackgroundTransparency = 1
-title.Text = "💀 NJ GP  v3.2"
+title.Text = "💀 NJ GP  v3.3"
 title.Font = Enum.Font.GothamBold
 title.TextSize = 13
 title.TextColor3 = C.text
@@ -393,7 +393,7 @@ local function showTab(name)
 	end
 end
 
-local tabNames = {"Poderes", "Avatar"}
+local tabNames = {"Poderes"}
 for _, n in ipairs(tabNames) do makeTab(n) makeTabButton(n) end
 for _, n in ipairs(tabNames) do
 	tabButtons[n].MouseButton1Click:Connect(function() showTab(n) end)
@@ -1064,40 +1064,171 @@ local function findNearestPlayer()
 			end
 		end
 	end
+	-- so copia quem esta PERTO (ate 50 studs): sem limite, ele
+	-- copiaria alguem do outro lado do mapa sem tu perceber
+	if bestD > 50 then return nil end
 	return best
 end
--- Copia o avatar do jogador mais proximo (HumanoidDescription:
--- roupa, rosto, cabelo, acessorios e animacoes) p/ o teu Humanoid.
--- ApplyDescription no teu proprio personagem replica p/ o servidor,
--- entao os outros jogadores te veem igual a ele. Salva a tua
--- descricao antes p/ poder voltar. Limite honesto: alguns jogos
--- resetam o avatar no servidor, ai o clone nao segura.
+-- Copia o avatar do jogador mais proximo, PECA POR PECA, direto
+-- no TEU personagem (que replica p/ o servidor, entao os outros
+-- jogadores veem o clone).
+-- POR QUE MANUAL: na v3.2 o clone usava so hum:ApplyDescription(),
+-- e esse chamado a partir de um LocalScript e bloqueado na maioria
+-- dos jogos — apertar "Copiar avatar" nao fazia NADA. A copia
+-- manual (acessorios, roupa, cores, rosto) nao depende dele.
+-- O ApplyDescription continua sendo tentado como reforco (pcall),
+-- e as animacoes sao copiadas do script Animate do alvo, se tiver.
+-- Salva a tua aparencia antes p/ poder voltar. Limite honesto:
+-- alguns jogos resetam o avatar no servidor, ai o clone nao segura.
+local mySavedAvatar = nil -- aparencia original (p/ voltar ao avatar)
+local function snapshotAvatar(char)
+	local snap = {accessories = {}, shirt = nil, pants = nil, graphic = nil, colors = nil, face = nil}
+	for _, c in ipairs(char:GetChildren()) do
+		if c:IsA("Accessory") then
+			pcall(function() table.insert(snap.accessories, c:Clone()) end)
+		end
+	end
+	local shirt = char:FindFirstChildOfClass("Shirt")
+	if shirt then snap.shirt = shirt.ShirtTemplate end
+	local pants = char:FindFirstChildOfClass("Pants")
+	if pants then snap.pants = pants.PantsTemplate end
+	local graphic = char:FindFirstChildOfClass("ShirtGraphic")
+	if graphic then snap.graphic = graphic.Graphic end
+	local bc = char:FindFirstChildOfClass("BodyColors")
+	if bc then
+		snap.colors = {
+			HeadColor = bc.HeadColor, TorsoColor = bc.TorsoColor,
+			LeftArmColor = bc.LeftArmColor, RightArmColor = bc.RightArmColor,
+			LeftLegColor = bc.LeftLegColor, RightLegColor = bc.RightLegColor,
+		}
+	end
+	local head = char:FindFirstChild("Head")
+	if head then
+		local face = head:FindFirstChildOfClass("Decal")
+		if face then snap.face = face.Texture end
+	end
+	return snap
+end
+local function clearAccessories(char)
+	for _, c in ipairs(char:GetChildren()) do
+		if c:IsA("Accessory") then pcall(function() c:Destroy() end) end
+	end
+end
+local function applySnapshot(char, snap)
+	-- acessorios: tira os teus, clona os do alvo
+	clearAccessories(char)
+	for _, acc in ipairs(snap.accessories or {}) do
+		pcall(function()
+			local copy = acc:Clone()
+			copy.Parent = char
+		end)
+	end
+	-- camisa / calca / grafico: clona a peca ou copia o template
+	local function setClothing(className, field, template)
+		local item = char:FindFirstChildOfClass(className)
+		if template then
+			if not item then
+				item = Instance.new(className)
+				item.Parent = char
+			end
+			pcall(function() item[field] = template end)
+		elseif item then
+			pcall(function() item:Destroy() end)
+		end
+	end
+	setClothing("Shirt", "ShirtTemplate", snap.shirt)
+	setClothing("Pants", "PantsTemplate", snap.pants)
+	setClothing("ShirtGraphic", "Graphic", snap.graphic)
+	-- cores do corpo
+	if snap.colors then
+		local bc = char:FindFirstChildOfClass("BodyColors")
+		if not bc then
+			bc = Instance.new("BodyColors")
+			bc.Parent = char
+		end
+		pcall(function()
+			bc.HeadColor = snap.colors.HeadColor
+			bc.TorsoColor = snap.colors.TorsoColor
+			bc.LeftArmColor = snap.colors.LeftArmColor
+			bc.RightArmColor = snap.colors.RightArmColor
+			bc.LeftLegColor = snap.colors.LeftLegColor
+			bc.RightLegColor = snap.colors.RightLegColor
+		end)
+	end
+	-- rosto: Decal da cabeca
+	local head = char:FindFirstChild("Head")
+	if head then
+		local face = head:FindFirstChildOfClass("Decal")
+		if snap.face then
+			if not face then
+				face = Instance.new("Decal")
+				face.Name = "face"
+				face.Parent = head
+			end
+			pcall(function() face.Texture = snap.face end)
+		elseif face then
+			pcall(function() face:Destroy() end)
+		end
+	end
+end
+local function copyAnimateIds(myChar, targetChar)
+	-- Animacoes: copia os ids do script Animate do alvo p/ o teu,
+	-- se os dois tiverem Animate. Best-effort, nunca quebra o clone.
+	pcall(function()
+		local myAnim = myChar:FindFirstChild("Animate")
+		local targetAnim = targetChar:FindFirstChild("Animate")
+		if not myAnim or not targetAnim then return end
+		for _, v in ipairs(targetAnim:GetChildren()) do
+			local mine = myAnim:FindFirstChild(v.Name)
+			if mine and v.Value ~= nil and mine.Value ~= nil then
+				pcall(function() mine.Value = v.Value end)
+			end
+		end
+	end)
+end
 local function cloneAvatar()
 	local target = findNearestPlayer()
-	if not target then return false end
-	local ok = pcall(function()
-		local hum = getHumanoid()
-		local targetHum = target.Character:FindFirstChildOfClass("Humanoid")
-		if not targetHum then error("alvo sem humanoid") end
-		if not mySavedDescription then
-			mySavedDescription = hum:GetAppliedDescription()
-		end
-		local desc = targetHum:GetAppliedDescription()
-		hum:ApplyDescription(desc)
+	if not target or not target.Character then return false end
+	local myChar = getCharacterNow()
+	if not myChar then return false end
+	local targetChar = target.Character
+	local targetHum = targetChar:FindFirstChildOfClass("Humanoid")
+	if not targetHum then return false end
+	if not mySavedAvatar then
+		mySavedAvatar = snapshotAvatar(myChar)
+		pcall(function()
+			local hum = myChar:FindFirstChildOfClass("Humanoid")
+			if hum then mySavedDescription = hum:GetAppliedDescription() end
+		end)
+	end
+	-- 1) reforco: tenta o ApplyDescription (na maioria dos jogos
+	-- nao faz nada vindo de LocalScript, mas nao custa tentar)
+	pcall(function()
+		local hum = myChar:FindFirstChildOfClass("Humanoid")
+		if hum then hum:ApplyDescription(targetHum:GetAppliedDescription()) end
 	end)
-	return ok
+	-- 2) caminho principal: copia manual, peca por peca
+	local targetSnap = snapshotAvatar(targetChar)
+	applySnapshot(myChar, targetSnap)
+	copyAnimateIds(myChar, targetChar)
+	return true
 end
 local function restoreAvatar()
-	if not mySavedDescription then return false end
-	local ok = pcall(function()
-		getHumanoid():ApplyDescription(mySavedDescription)
+	if not mySavedAvatar then return false end
+	local myChar = getCharacterNow()
+	if not myChar then return false end
+	pcall(function()
+		local hum = myChar:FindFirstChildOfClass("Humanoid")
+		if hum and mySavedDescription then hum:ApplyDescription(mySavedDescription) end
 	end)
-	if ok then mySavedDescription = nil end
-	return ok
+	applySnapshot(myChar, mySavedAvatar)
+	mySavedAvatar = nil
+	mySavedDescription = nil
+	return true
 end
 
 -- ============================================================
--- ABAS (so 2: Poderes, Avatar — Visão agora fica dentro de Poderes)
+-- ABAS (so 1: Poderes — Visão e Avatar agora ficam dentro de Poderes)
 -- ============================================================
 -- PODERES
 do
@@ -1163,11 +1294,6 @@ do
 	addLabel(tab, "Sons de terror:")
 	addToggle(tab, "Sons de Terror", function() return state.horror end, toggleHorror)
 	addSub(tab, "Toca um som de terror em loop no teu personagem — os outros jogadores perto de ti escutam. Desliga p/ parar o som. Funciona melhor nos teus jogos.")
-end
-
--- AVATAR
-do
-	local tab = tabs["Avatar"]
 	addLabel(tab, "Copiar avatar:")
 	local cloneBtn = addButton(tab, "Copiar avatar do mais próximo 👥")
 	cloneBtn.MouseButton1Click:Connect(function()
@@ -1189,7 +1315,7 @@ do
 		task.wait(1.5)
 		restoreBtn.Text = "Voltar ao meu avatar ↩️"
 	end)
-	addSub(tab, "Copia o avatar do jogador mais próximo — roupa, rosto, cabelo, acessórios e animações — e os outros jogadores te veem igual a ele. Se o jogo resetar o avatar no servidor, o clone não segura. Só dentro do jogo: quando tu sai, volta ao normal.")
+	addSub(tab, "Copia o avatar do jogador mais próximo — roupa, rosto, cabelo, acessórios, cores do corpo e animações — peça por peça, direto no teu personagem, e os outros jogadores te veem igual a ele. Se o jogo resetar o avatar no servidor, o clone não segura. Só dentro do jogo: quando tu sai, volta ao normal.")
 end
 
 -- ============================================================
@@ -1236,7 +1362,7 @@ end)
 -- 1) tela de carregamento ~2.5s (bolinhas + barra + @0neajx)
 -- 2) some o loading, aparece o toast "NJ GP entrou" e toca o sinal alto
 -- 3) abre o painel
-print("[NJ GP] v3.2 carregado.")
+print("[NJ GP] v3.3 carregado.")
 local loadDots = {"Carregando.", "Carregando..", "Carregando..."}
 for i = 1, 25 do
 	loadingLabel.Text = loadDots[(i % 3) + 1]
