@@ -1,5 +1,5 @@
 -- ============================================================
---  NJ GP v3.4  |  So poderes do TEU personagem
+--  NJ GP v3.5  |  So poderes do TEU personagem
 --  Mobile-first: pequeno, preto semi-transparente, vermelho.
 --  So muda o TEU personagem (coisas do cliente): voar,
 --  velocidade, super pulo, atravessar parede, Homem-Aranha,
@@ -19,6 +19,11 @@
 --  Super Pulo refeito (JumpPower + JumpHeight), Homem-Aranha
 --  reescrito, Invisivel esconde o nome tambem, e Copiar Avatar
 --  ganhou lista de jogadores do servidor.
+--
+--  v3.5: Invisivel REESCRITO como loop persistente no Heartbeat
+--  (v3.4 aplicava uma vez so e o jogo te mostrava de volta).
+--  Cobre tambem ParticleEmitter, Trail, Beam, SurfaceGui e
+--  ForceField. Repo renomeado: jeanvicen/linha-morta -> njpainel.
 --
 --  PULADO DE PROPOSITO (KSX Panel v4.0.4):
 --  JerkOff e FaceBang: conteudo sexualizado.
@@ -61,8 +66,11 @@ local state = {
 	walkSpeed = 16, jumpPower = 50, flySpeed = 50,
 }
 local flyUp = false
-local invisibleSaved = {} -- [instance] = transparencia original
+local invisibleSaved = {} -- [instance] = {kind="transparency"|"enabled"|"visible", value=original}
 local invisibleConn = nil -- DescendantAdded p/ sumir partes novas
+local invisibleLoop = nil -- RunService.Heartbeat: loop que reaplica a cada frame
+local invisibleCache = {} -- lista de descendentes p/ o loop (reescaneada 1x/s)
+local invisibleTickCount = 0 -- conta ticks p/ o rescan (sem os.clock)
 local savedDisplayDistanceType = nil -- DisplayDistanceType original
 local espItems = {} -- {hl=Highlight, gui=BillboardGui, label=TextLabel, plr=Player}
 local mySavedDescription = nil -- HumanoidDescription original (p/ voltar ao avatar)
@@ -280,7 +288,7 @@ local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -80, 1, 0)
 title.Position = UDim2.new(0, 10, 0, 0)
 title.BackgroundTransparency = 1
-title.Text = "💀 NJ GP  v3.4"
+title.Text = "💀 NJ GP  v3.5"
 title.Font = Enum.Font.GothamBold
 title.TextSize = 13
 title.TextColor3 = C.text
@@ -739,65 +747,115 @@ local function toggleNoClip()
 	return state.noclip
 end
 
--- ---------- INVISIVEL (p/ TODOS os jogadores) ----------
--- Transparencia 1 em TUDO do teu personagem: todas as BaseParts
--- (inclui o HumanoidRootPart e o Handle dos acessorios), Decals
--- (o rosto) e Textures. Alem disso, esconde o NOME e a barra de
--- vida: Humanoid.DisplayDistanceType = None faz nenhum jogador
--- ver teu nome nem tua vida (pesquisa: DisplayDistanceType None
--- e a prioridade maxima — ninguem ve, em nenhuma circunstancia).
--- Como e o TEU personagem, a transparencia replica p/ o servidor
--- e os outros jogadores nao te veem. Salva o valor original de
--- cada um e restaura ao desligar. Se alguma parte nova entrar no
--- personagem enquanto invisivel, some ela tambem (DescendantAdded).
--- PROVA 100%: so pedindo p/ um amigo no jogo se ele te ve — o
--- painel nao tem como ver pelos teus olhos o que os outros veem.
+-- ---------- INVISIVEL (p/ TODOS os jogadores) — v3.5: LOOP PERSISTENTE ----------
+-- BUG DA v3.4 (por que os outros ainda te viam): o invisivel era
+-- aplicado UMA VEZ SO. Qualquer coisa que resetasse a
+-- transparencia depois — protecao de spawn, forcefield, script
+-- do jogo, morph, ferramenta equipada, acessorio que entra
+-- depois — te mostrava de novo, e o painel nunca reaplicava.
+-- Alem disso, a v3.4 nao cobria efeitos visiveis: ParticleEmitter,
+-- Trail, Beam, SurfaceGui e ForceField ficavam aparecendo.
+-- v3.5: um loop no RunService.Heartbeat reaplica Transparency 1
+-- (e Enabled = false nos efeitos) EM TODO FRAME enquanto o
+-- invisivel esta ligado — se o jogo tentar te mostrar de novo,
+-- some de novo no frame seguinte. E o jeito que os scripts de
+-- invisivel que funcionam de verdade fazem.
+-- Transparencia no TEU personagem replica p/ o servidor (nao
+-- usa LocalTransparencyModifier, que seria so local — tu te
+-- veria invisivel e os outros te veriam normal). Salva o valor
+-- original de cada um ANTES de esconder e restaura ao desligar.
+-- Esconde tambem o NOME e a barra de vida (DisplayDistanceType
+-- = None, reaplicado a cada tick) e placas BillboardGui de nome
+-- de jogos. Sombra nao da p/ esconder do lado do cliente — se
+-- o jogo tiver sombra forte, ela pode te entregar.
+-- PROVA 100%: so pedindo p/ um amigo no jogo se ele te ve.
+local function invisibleHideOne(inst)
+	pcall(function()
+		if inst:IsA("BasePart") or inst:IsA("Decal") or inst:IsA("Texture") then
+			if invisibleSaved[inst] == nil then
+				invisibleSaved[inst] = {kind = "transparency", value = inst.Transparency}
+			end
+			inst.Transparency = 1
+		elseif inst:IsA("BillboardGui") or inst:IsA("SurfaceGui")
+			or inst:IsA("ParticleEmitter") or inst:IsA("Trail") or inst:IsA("Beam") then
+			if invisibleSaved[inst] == nil then
+				invisibleSaved[inst] = {kind = "enabled", value = inst.Enabled}
+			end
+			inst.Enabled = false
+		elseif inst:IsA("ForceField") then
+			if invisibleSaved[inst] == nil then
+				invisibleSaved[inst] = {kind = "visible", value = inst.Visible}
+			end
+			inst.Visible = false
+		end
+	end)
+end
+-- esconde o nome / barra de vida (reaplicado a cada tick, o
+-- jogo pode tentar voltar o DisplayDistanceType sozinho).
+local function invisibleHideNameTag(char)
+	pcall(function()
+		local hum = char:FindFirstChildOfClass("Humanoid")
+		if hum then
+			if savedDisplayDistanceType == nil then
+				savedDisplayDistanceType = hum.DisplayDistanceType
+			end
+			if Enum.HumanoidDisplayDistanceType then
+				hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+			end
+		end
+	end)
+end
+-- tick do loop: re-esconde tudo, reescaneia a lista 1x/s
+-- (a cada ~20 ticks) p/ pegar partes que entraram no personagem.
+local function invisibleTick()
+	if not state.invisible then return end
+	local char = getCharacterNow()
+	if not char then return end
+	invisibleTickCount = invisibleTickCount + 1
+	if invisibleTickCount >= 20 then
+		invisibleTickCount = 0
+		pcall(function() invisibleCache = char:GetDescendants() end)
+	end
+	for _, inst in ipairs(invisibleCache) do
+		invisibleHideOne(inst)
+	end
+	invisibleHideNameTag(char)
+end
 local function applyInvisible()
 	safe(function()
 		local char = getCharacter()
-		local hum = char:FindFirstChildOfClass("Humanoid")
-		if hum then
-			pcall(function()
-				if savedDisplayDistanceType == nil then
-					savedDisplayDistanceType = hum.DisplayDistanceType
-				end
-				if Enum.HumanoidDisplayDistanceType then
-					hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
-				end
-			end)
+		-- para loop / conexao velhos (respawn: eram do personagem antigo)
+		if invisibleLoop then invisibleLoop:Disconnect() invisibleLoop = nil end
+		if invisibleConn then invisibleConn:Disconnect() invisibleConn = nil end
+		invisibleCache = char:GetDescendants()
+		for _, inst in ipairs(invisibleCache) do
+			invisibleHideOne(inst)
 		end
-		for _, inst in ipairs(char:GetDescendants()) do
-			if inst:IsA("BasePart") or inst:IsA("Decal") or inst:IsA("Texture") then
-				if invisibleSaved[inst] == nil then invisibleSaved[inst] = inst.Transparency end
-				inst.Transparency = 1
-			elseif inst:IsA("BillboardGui") then
-				-- placa de nome de algum jogo: esconde tambem
-				if invisibleSaved[inst] == nil then invisibleSaved[inst] = inst.Enabled end
-				inst.Enabled = false
-			end
-		end
-		-- se alguma parte nova entrar no personagem enquanto
-		-- invisivel (ex: acessorio), some ela tambem
-		if invisibleConn then invisibleConn:Disconnect() end
+		invisibleHideNameTag(char)
+		-- parte nova que entrar no personagem some na hora
 		invisibleConn = char.DescendantAdded:Connect(function(inst)
 			if not state.invisible then return end
-			pcall(function()
-				if inst:IsA("BasePart") or inst:IsA("Decal") or inst:IsA("Texture") then
-					if invisibleSaved[inst] == nil then invisibleSaved[inst] = inst.Transparency end
-					inst.Transparency = 1
-				elseif inst:IsA("BillboardGui") then
-					if invisibleSaved[inst] == nil then invisibleSaved[inst] = inst.Enabled end
-					inst.Enabled = false
-				end
-			end)
+			invisibleHideOne(inst)
+			table.insert(invisibleCache, inst)
 		end)
+		-- LOOP: reaplica a cada frame enquanto ligado
+		invisibleTickCount = 0
+		invisibleLoop = RunService.Heartbeat:Connect(invisibleTick)
 	end)
 end
 local function restoreInvisible()
+	if invisibleLoop then invisibleLoop:Disconnect() invisibleLoop = nil end
 	if invisibleConn then invisibleConn:Disconnect() invisibleConn = nil end
-	for inst, t in pairs(invisibleSaved) do
+	invisibleCache = {}
+	for inst, rec in pairs(invisibleSaved) do
 		pcall(function()
-			if inst:IsA("BillboardGui") then inst.Enabled = t else inst.Transparency = t end
+			if rec.kind == "transparency" then
+				inst.Transparency = rec.value
+			elseif rec.kind == "enabled" then
+				inst.Enabled = rec.value
+			elseif rec.kind == "visible" then
+				inst.Visible = rec.value
+			end
 		end)
 	end
 	invisibleSaved = {}
@@ -1301,7 +1359,7 @@ do
 	addToggle(tab, "Homem-Aranha", function() return state.spider end, toggleSpider)
 	addSub(tab, "Gruda na parede E no teto e anda na superfície. A câmera inclina junto. Sai sozinho quando acaba a superfície.")
 	addToggle(tab, "Invisível", function() return state.invisible end, toggleInvisible)
-	addSub(tab, "Invisível p/ todos: corpo, rosto, acessórios e NOME somem — ninguém te vê nem o teu nome. Pede p/ um amigo confirmar no jogo se ele te vê.")
+	addSub(tab, "Loop invisível: reaplica a cada frame — se o jogo tentar te mostrar de novo, some de novo. Corpo, rosto, acessórios, efeitos e NOME somem. Pede p/ um amigo confirmar no jogo se ele te vê.")
 	addLabel(tab, "Ver jogadores (ESP):")
 	addToggle(tab, "Ver Jogadores", function() return state.esp end, toggleESP)
 	addSub(tab, "Mostra TODOS os jogadores do mapa: uma marca vermelha no corpo e uma placa em cima da cabeça com o NOME, a DISTÂNCIA em studs e a VIDA, visível de longe. Atualiza sozinho quando alguém entra ou sai.")
@@ -1446,7 +1504,7 @@ end)
 -- 1) tela de carregamento ~2.5s (bolinhas + barra + @0neajx)
 -- 2) some o loading, aparece o toast "NJ GP entrou" e toca um sininho (dindon)
 -- 3) abre o painel
-print("[NJ GP] v3.4 carregado.")
+print("[NJ GP] v3.5 carregado.")
 local loadDots = {"Carregando.", "Carregando..", "Carregando..."}
 for i = 1, 25 do
 	loadingLabel.Text = loadDots[(i % 3) + 1]

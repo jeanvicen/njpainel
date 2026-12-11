@@ -1,4 +1,4 @@
-# NJ GP v3.4 💀
+# NJ GP v3.5 💀
 
 Painel compacto para celular, preto semi-transparente e vermelho.
 Só poderes do **teu próprio personagem** — funciona via Delta em
@@ -49,11 +49,22 @@ loadstring(game:HttpGet("https://raw.githubusercontent.com/jeanvicen/linha-morta
   de brigar com a posição forçada) e o `AutoRotate` desliga —
   era isso que fazia ele tremer / ficar encalhado na parede.
 - **Invisível** — some para **todos os jogadores**: corpo, rosto
-  e acessórios ficam com transparência 1 **e o nome / barra de
-  vida somem** (`Humanoid.DisplayDistanceType = None`). Volta ao
-  normal ao desligar ou ao respawnar. **Prova 100%: só pedindo
-  para um amigo no jogo se ele te vê** — o painel não tem como
-  ver pelos teus olhos o que os outros veem.
+  e acessórios ficam com transparência 1, efeitos
+  (ParticleEmitter, Trail, Beam, SurfaceGui, ForceField)
+  desligam, **e o nome / barra de vida somem**
+  (`Humanoid.DisplayDistanceType = None`). **Reescrito na v3.5
+  como loop persistente no `RunService.Heartbeat`: reaplica
+  tudo a cada frame** — se o jogo tentar te mostrar de novo
+  (proteção de spawn, morph, script do jogo), some de novo no
+  frame seguinte. Na v3.4 o invisível era aplicado **uma vez
+  só**, e qualquer reset do jogo te mostrava de volta — era
+  por isso que os outros ainda te viam. Volta ao normal ao
+  desligar ou ao respawnar. **Prova 100%: só pedindo para um
+  amigo no jogo se ele te vê** — o painel não tem como ver
+  pelos teus olhos o que os outros veem. Jogos com controle
+  forte do personagem no servidor ainda podem forçar a
+  visibilidade; a sombra também não dá para esconder do lado
+  do cliente.
 - **Ver Jogadores (ESP)** — marca **todos os jogadores do mapa**:
   Highlight vermelho no corpo + placa em cima da cabeça com o
   **nome, a distância em studs e a vida**, visível de longe.
@@ -114,19 +125,20 @@ outros jogadores, nem antiban.
   no respawn — mas se o jogo ficar resetando o tempo todo, o
   pulo pode voltar ao normal.
 
-## Teste local (v3.4)
+## Teste local (v3.5)
 
 Testado com Luau 0.749 real + mock do Roblox
-(`/tmp/njgp-test/`): **103 PASS / 0 FAIL** — todos os botões
+(`/tmp/njgp-test/`): **112 PASS / 0 FAIL** — todos os botões
 ligados e desligados, voo com joystick, **voo seguindo a direção
 da câmera (desce olhando para baixo, sobe olhando para cima, reto
 olhando para frente, para o lado com o joystick, paira sem
 joystick)**, voo sobrevivendo ao respawn, sliders, **Super Pulo
 em modo JumpPower e em modo JumpHeight (JumpHeight = JumpPower ×
 0,144, UseJumpPower ligado)**, Homem-Aranha na parede e no teto
-(com `PlatformStand` enquanto grudado), invisível (partes + rosto
-+ acessório + **nome escondido com DisplayDistanceType None**,
-restaura tudo ao desligar), ESP com nome/distância/vida, **lista
+(com `PlatformStand` enquanto grudado), **invisível reescrito
+como loop persistente no Heartbeat: re-esconde parte resetada
+pelo jogo, parte nova / ParticleEmitter / Beam / ferramenta
+somem, loop re-esconde o nome, OFF restaura tudo**, ESP com nome/distância/vida, **lista
 de jogadores (selecionar na lista + Transformar copia a Amiga
 Dois, Copiar o mais próximo, Voltar ao avatar original, e não
 faz nada sem ninguém perto)**, **remoções da v3.4 confirmadas
