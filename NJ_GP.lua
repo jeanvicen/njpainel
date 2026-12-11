@@ -1,5 +1,5 @@
 -- ============================================================
---  NJ GP v3.5  |  So poderes do TEU personagem
+--  NJ GP v3.6  |  So poderes do TEU personagem
 --  Mobile-first: pequeno, preto semi-transparente, vermelho.
 --  So muda o TEU personagem (coisas do cliente): voar,
 --  velocidade, super pulo, atravessar parede, Homem-Aranha,
@@ -25,11 +25,22 @@
 --  Cobre tambem ParticleEmitter, Trail, Beam, SurfaceGui e
 --  ForceField. Repo renomeado: jeanvicen/linha-morta -> njpainel.
 --
+--  v3.6: SISTEMA DE ATUALIZACAO dentro do jogo. O painel verifica
+--  o VERSION.txt no GitHub a cada 60s; se sair versao nova, mostra
+--  uma notificacao bonita com a versao e o changelog (antes de
+--  decidir) e botoes "Sim, atualizar" / "Não, depois". Se apertar
+--  Nao, a atualizacao fica guardada em "Sobre a versão" no fim
+--  de Poderes. Se apertar Sim, aparece uma animacao de hack
+--  (glitch, 60s) e depois recarrega o script novo pelo loadstring.
+--  Se nao apertar nada, nada atualiza.
+--
 --  PULADO DE PROPOSITO (KSX Panel v4.0.4):
 --  JerkOff e FaceBang: conteudo sexualizado.
 --  Fling / Bring em outros jogadores: griefing.
 --  Qualquer antiban / undetectable: evasao de ban.
---  Sem loadstring, sem HttpGet dentro do codigo.
+--  Sem antiban. HttpGet / loadstring SO aparecem no caminho de
+--  recarregar a atualizacao (v3.6) — o proprio script e carregado
+--  pelo loadstring do Delta, entao o reload usa o mesmo mecanismo.
 -- ============================================================
 --  COMO USAR COM O DELTA:
 --  1. Entra no jogo (pode ser qualquer jogo)
@@ -66,6 +77,29 @@ local state = {
 	walkSpeed = 16, jumpPower = 50, flySpeed = 50,
 }
 local flyUp = false
+
+-- ---------- SISTEMA DE ATUALIZACAO (v3.6) ----------
+-- O painel verifica o VERSION.txt no GitHub (repo njpainel) e
+-- avisa quando sai versao nova. A verificacao usa game:HttpGet,
+-- que so existe no contexto do executor (Delta) — num LocalScript
+-- comum do Studio sem HttpEnabled, a busca falha em silencio e o
+-- painel continua funcionando normal na versao antiga.
+local CURRENT_VERSION = "3.6"
+local VERSION_URL = "https://raw.githubusercontent.com/jeanvicen/njpainel/main/VERSION.txt"
+local SCRIPT_URL = "https://raw.githubusercontent.com/jeanvicen/njpainel/main/NJ_GP.lua"
+local UPDATE_CHECK_INTERVAL = 60 -- segundos (quase tempo real)
+local UPDATE_ANIM_SECONDS = 60 -- animacao de hack antes de recarregar
+local updateState = {
+	latestVersion = nil, -- string, ex: "3.7"
+	latestChangelog = {}, -- {linha1, linha2, ...}
+	notifiedFor = nil, -- versao p/ a qual a notificacao ja apareceu
+	updating = false, -- true durante a animacao / reload
+	newCode = nil, -- codigo novo baixado (validado antes da animacao)
+}
+-- declaracoes antecipadas (usadas nos botoes da notificacao e de
+-- "Sobre a versão", definidos depois, no fim de Poderes)
+local showUpdateNotification, hideUpdateNotification, startUpdateFlow, checkForUpdate, updateAboutSection
+local aboutCurrentLabel, aboutLatestLabel, aboutChangelogLabel, aboutUpdateBtn
 local invisibleSaved = {} -- [instance] = {kind="transparency"|"enabled"|"visible", value=original}
 local invisibleConn = nil -- DescendantAdded p/ sumir partes novas
 local invisibleLoop = nil -- RunService.Heartbeat: loop que reaplica a cada frame
@@ -110,6 +144,44 @@ local function safe(fn, ...)
 	local ok, res = pcall(fn, ...)
 	if not ok then warn("[NJ GP] erro: " .. tostring(res)) end
 	return ok, res
+end
+-- ---------- HELPERS DE VERSAO (puros, testaveis) ----------
+local function trim(s)
+	return (tostring(s):gsub("^%s+", ""):gsub("%s+$", ""))
+end
+-- "3.6" -> {3, 6}; "3.10" -> {3, 10}
+local function parseVersionParts(v)
+	local parts = {}
+	for num in tostring(v):gmatch("(%d+)") do
+		table.insert(parts, tonumber(num))
+	end
+	return parts
+end
+-- true se a > b (ex: "3.7" > "3.6", "3.10" > "3.9", "4.0" > "3.9")
+local function isNewerVersion(a, b)
+	local pa, pb = parseVersionParts(a), parseVersionParts(b)
+	local n = math.max(#pa, #pb)
+	for i = 1, n do
+		local x, y = pa[i] or 0, pb[i] or 0
+		if x > y then return true end
+		if x < y then return false end
+	end
+	return false
+end
+-- texto do VERSION.txt -> versao (1a linha) + changelog (resto)
+-- Formato: linha 1 = versao, resto = novidades, uma por linha.
+local function parseVersionText(body)
+	if type(body) ~= "string" or body == "" then return nil, {} end
+	local lines = {}
+	for line in (body .. "\n"):gmatch("(.-)\r?\n") do
+		line = trim(line)
+		if line ~= "" then table.insert(lines, line) end
+	end
+	if #lines == 0 then return nil, {} end
+	local version = lines[1]
+	local changelog = {}
+	for i = 2, #lines do table.insert(changelog, lines[i]) end
+	return version, changelog
 end
 local function isAlive(plr)
 	return plr and plr.Character and plr.Character.Parent
@@ -288,7 +360,7 @@ local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -80, 1, 0)
 title.Position = UDim2.new(0, 10, 0, 0)
 title.BackgroundTransparency = 1
-title.Text = "💀 NJ GP  v3.5"
+title.Text = "💀 NJ GP  v3.6"
 title.Font = Enum.Font.GothamBold
 title.TextSize = 13
 title.TextColor3 = C.text
@@ -328,6 +400,155 @@ floatBtn.Visible = false
 floatBtn.Parent = screenGui
 corner(floatBtn, 24)
 stroke(floatBtn, C.btnOn, 2.5)
+
+-- ---------- NOTIFICACAO DE ATUALIZACAO (v3.6) ----------
+-- Aparece quando o VERSION.txt no GitHub tem versao maior que a
+-- atual. Mostra a versao nova + o changelog ANTES de decidir,
+-- com botoes "Sim, atualizar" e "Não, depois" e um X p/ fechar.
+-- Se fechar sem apertar Sim, NADA atualiza — a noticia fica em
+-- "Sobre a versão" no fim de Poderes.
+local updateNotif = Instance.new("Frame")
+updateNotif.Name = "UpdateNotif"
+updateNotif.Size = UDim2.new(0, 300, 0, 0)
+updateNotif.AutomaticSize = Enum.AutomaticSize.Y
+updateNotif.Position = UDim2.new(0.5, -150, 0.5, -150)
+updateNotif.BackgroundColor3 = C.bg
+updateNotif.BackgroundTransparency = BG_TRANS
+updateNotif.BorderSizePixel = 0
+updateNotif.Visible = false
+updateNotif.Parent = screenGui
+corner(updateNotif, 12)
+stroke(updateNotif, C.btnOn, 1.5)
+local notifPad = Instance.new("UIPadding")
+notifPad.PaddingTop = UDim.new(0, 10)
+notifPad.PaddingLeft = UDim.new(0, 12)
+notifPad.PaddingRight = UDim.new(0, 12)
+notifPad.PaddingBottom = UDim.new(0, 12)
+notifPad.Parent = updateNotif
+local notifLayout = Instance.new("UIListLayout")
+notifLayout.Padding = UDim.new(0, 6)
+notifLayout.SortOrder = Enum.SortOrder.LayoutOrder
+notifLayout.Parent = updateNotif
+local notifTitle = Instance.new("TextLabel")
+notifTitle.Size = UDim2.new(1, -24, 0, 20)
+notifTitle.BackgroundTransparency = 1
+notifTitle.Text = "💀 Nova atualização disponível!"
+notifTitle.Font = Enum.Font.GothamBold
+notifTitle.TextSize = 14
+notifTitle.TextColor3 = C.btnOn
+notifTitle.TextXAlignment = Enum.TextXAlignment.Left
+notifTitle.Parent = updateNotif
+local notifClose = Instance.new("TextButton")
+notifClose.Size = UDim2.new(0, 24, 0, 24)
+notifClose.Position = UDim2.new(1, -24, 0, 8)
+notifClose.BackgroundColor3 = C.danger
+notifClose.Text = "✕"
+notifClose.Font = Enum.Font.GothamBold
+notifClose.TextSize = 13
+notifClose.TextColor3 = C.text
+notifClose.Parent = updateNotif
+corner(notifClose, 7)
+local notifVersion = Instance.new("TextLabel")
+notifVersion.Size = UDim2.new(1, 0, 0, 18)
+notifVersion.BackgroundTransparency = 1
+notifVersion.Text = ""
+notifVersion.Font = Enum.Font.GothamBold
+notifVersion.TextSize = 12
+notifVersion.TextColor3 = C.text
+notifVersion.TextXAlignment = Enum.TextXAlignment.Left
+notifVersion.Parent = updateNotif
+local notifChangelog = Instance.new("TextLabel")
+notifChangelog.Size = UDim2.new(1, 0, 0, 0)
+notifChangelog.AutomaticSize = Enum.AutomaticSize.Y
+notifChangelog.BackgroundTransparency = 1
+notifChangelog.Text = ""
+notifChangelog.Font = Enum.Font.Gotham
+notifChangelog.TextSize = 12
+notifChangelog.TextColor3 = C.muted
+notifChangelog.TextXAlignment = Enum.TextXAlignment.Left
+notifChangelog.TextWrapped = true
+notifChangelog.Parent = updateNotif
+local notifYes = Instance.new("TextButton")
+notifYes.Size = UDim2.new(1, 0, 0, 32)
+notifYes.BackgroundColor3 = C.btnOn
+notifYes.Text = "Sim, atualizar ⬆"
+notifYes.Font = Enum.Font.GothamBold
+notifYes.TextSize = 13
+notifYes.TextColor3 = C.text
+notifYes.Parent = updateNotif
+corner(notifYes, 8)
+local notifNo = Instance.new("TextButton")
+notifNo.Size = UDim2.new(1, 0, 0, 30)
+notifNo.BackgroundColor3 = C.btn
+notifNo.Text = "Não, depois"
+notifNo.Font = Enum.Font.Gotham
+notifNo.TextSize = 12
+notifNo.TextColor3 = C.text
+notifNo.Parent = updateNotif
+corner(notifNo, 8)
+
+-- ---------- TELA DE ANIMACAO DE HACK (v3.6) ----------
+-- Aparece quando o usuario aperta "Sim, atualizar": glitch na
+-- tela toda (pisca vermelho/preto, caracteres aleatorios),
+-- "ATUALIZANDO NJ GP..." com barra de progresso e contagem de
+-- 60 segundos. Depois de 60s, recarrega o script novo.
+local updateOverlay = Instance.new("Frame")
+updateOverlay.Name = "UpdateOverlay"
+updateOverlay.Size = UDim2.new(1, 0, 1, 0)
+updateOverlay.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+updateOverlay.BackgroundTransparency = 0
+updateOverlay.BorderSizePixel = 0
+updateOverlay.Visible = false
+updateOverlay.Parent = screenGui
+local overlayTitle = Instance.new("TextLabel")
+overlayTitle.Size = UDim2.new(0, 320, 0, 40)
+overlayTitle.Position = UDim2.new(0.5, -160, 0.5, -90)
+overlayTitle.BackgroundTransparency = 1
+overlayTitle.Text = "💀 ATUALIZANDO NJ GP..."
+overlayTitle.Font = Enum.Font.GothamBlack
+overlayTitle.TextSize = 20
+overlayTitle.TextColor3 = C.btnOn
+overlayTitle.Parent = updateOverlay
+local overlayGlitch = Instance.new("TextLabel")
+overlayGlitch.Size = UDim2.new(0, 320, 0, 30)
+overlayGlitch.Position = UDim2.new(0.5, -160, 0.5, -50)
+overlayGlitch.BackgroundTransparency = 1
+overlayGlitch.Text = ""
+overlayGlitch.Font = Enum.Font.Code
+overlayGlitch.TextSize = 16
+overlayGlitch.TextColor3 = C.danger
+overlayGlitch.Parent = updateOverlay
+local overlayBarBg = Instance.new("Frame")
+overlayBarBg.Size = UDim2.new(0, 240, 0, 12)
+overlayBarBg.Position = UDim2.new(0.5, -120, 0.5, -10)
+overlayBarBg.BackgroundColor3 = C.btn
+overlayBarBg.BorderSizePixel = 0
+overlayBarBg.Parent = updateOverlay
+corner(overlayBarBg, 6)
+local overlayFill = Instance.new("Frame")
+overlayFill.Size = UDim2.new(0, 0, 1, 0)
+overlayFill.BackgroundColor3 = C.btnOn
+overlayFill.BorderSizePixel = 0
+overlayFill.Parent = overlayBarBg
+corner(overlayFill, 6)
+local overlayCountdown = Instance.new("TextLabel")
+overlayCountdown.Size = UDim2.new(0, 320, 0, 26)
+overlayCountdown.Position = UDim2.new(0.5, -160, 0.5, 14)
+overlayCountdown.BackgroundTransparency = 1
+overlayCountdown.Text = "60s"
+overlayCountdown.Font = Enum.Font.GothamBold
+overlayCountdown.TextSize = 16
+overlayCountdown.TextColor3 = C.text
+overlayCountdown.Parent = updateOverlay
+local overlaySub = Instance.new("TextLabel")
+overlaySub.Size = UDim2.new(0, 320, 0, 20)
+overlaySub.Position = UDim2.new(0.5, -160, 0.5, 44)
+overlaySub.BackgroundTransparency = 1
+overlaySub.Text = "Não fecha o jogo — o NJ GP vai voltar atualizado"
+overlaySub.Font = Enum.Font.Gotham
+overlaySub.TextSize = 11
+overlaySub.TextColor3 = C.muted
+overlaySub.Parent = updateOverlay
 
 -- ---------- SIDEBAR (rolavel) + CONTEUDO ----------
 local body = Instance.new("Frame")
@@ -1460,7 +1681,187 @@ do
 		restoreBtn.Text = "Voltar ao meu avatar ↩️"
 	end)
 	addSub(tab, "Copia o avatar — roupa, rosto, cabelo, acessórios, cores do corpo e animações — peça por peça, direto no teu personagem, e os outros jogadores te veem igual a ele. Se o jogo resetar o avatar no servidor, o clone não segura. Só dentro do jogo: quando tu sai, volta ao normal.")
+	-- ---------- SOBRE A VERSÃO (v3.6) ----------
+	-- Se sair atualização nova e tu apertar "Não, depois" na
+	-- notificação, a notícia FICA AQUI: versão atual, versão mais
+	-- recente, o changelog e o botão "Atualizar agora".
+	addLabel(tab, "Sobre a versão:")
+	aboutCurrentLabel = addSub(tab, "Versão atual: " .. CURRENT_VERSION)
+	aboutLatestLabel = addSub(tab, "Versão mais recente: — (a verificar)")
+	aboutChangelogLabel = addSub(tab, "Novidades: —")
+	aboutUpdateBtn = addButton(tab, "Verificar atualização 🔄")
+	aboutUpdateBtn.MouseButton1Click:Connect(function()
+		-- Se ja existe versao nova conhecida, o botao vira
+		-- "Atualizar agora" e apertar inicia a atualizacao.
+		-- Se nao, ele verifica o GitHub de novo e mostra o
+		-- resultado (notificacao + "Sobre a versão").
+		if updateState.latestVersion and isNewerVersion(updateState.latestVersion, CURRENT_VERSION) then
+			startUpdateFlow()
+			return
+		end
+		aboutUpdateBtn.Text = "A verificar..."
+		local _, okCheck = safe(checkForUpdate)
+		task.wait(0.5)
+		if okCheck ~= true then
+			aboutUpdateBtn.Text = "Falha ao verificar — tenta de novo"
+			task.wait(1.5)
+		end
+		updateAboutSection()
+	end)
 end
+
+-- ============================================================
+-- SISTEMA DE ATUALIZACAO (v3.6) — funcoes
+-- ============================================================
+local function changelogText(changelog)
+	if not changelog or #changelog == 0 then return "Sem novidades listadas." end
+	local out = {}
+	for _, line in ipairs(changelog) do
+		table.insert(out, "• " .. line)
+	end
+	return table.concat(out, "\n")
+end
+updateAboutSection = function()
+	if not aboutCurrentLabel then return end
+	aboutCurrentLabel.Text = "Versão atual: " .. CURRENT_VERSION
+	if updateState.latestVersion then
+		aboutLatestLabel.Text = "Versão mais recente: " .. updateState.latestVersion
+		aboutChangelogLabel.Text = "Novidades:\n" .. changelogText(updateState.latestChangelog)
+		if isNewerVersion(updateState.latestVersion, CURRENT_VERSION) then
+			aboutUpdateBtn.Text = "Atualizar agora ⬆ (v" .. updateState.latestVersion .. ")"
+			aboutUpdateBtn.BackgroundColor3 = C.btnOn
+		else
+			aboutUpdateBtn.Text = "Já estás na versão mais recente! ✓"
+			aboutUpdateBtn.BackgroundColor3 = C.btn
+		end
+	else
+		aboutLatestLabel.Text = "Versão mais recente: — (a verificar)"
+		aboutChangelogLabel.Text = "Novidades: —"
+	end
+end
+hideUpdateNotification = function()
+	updateNotif.Visible = false
+end
+showUpdateNotification = function(version, changelog)
+	notifVersion.Text = "Nova versão: " .. version .. "  (tu tens a " .. CURRENT_VERSION .. ")"
+	notifChangelog.Text = "Novidades:\n" .. changelogText(changelog)
+	updateNotif.Visible = true
+end
+-- Tela de erro quando o reload falha: o painel antigo ja foi
+-- destruido, entao cria uma GUI nova so com a mensagem.
+local function showReloadError()
+	pcall(function()
+		local errGui = Instance.new("ScreenGui")
+		errGui.Name = "NJ_GP_Erro"
+		errGui.ResetOnSpawn = false
+		errGui.Parent = PlayerGui
+		local box = Instance.new("Frame")
+		box.Size = UDim2.new(0, 280, 0, 90)
+		box.Position = UDim2.new(0.5, -140, 0.5, -45)
+		box.BackgroundColor3 = C.bg
+		box.BorderSizePixel = 0
+		box.Parent = errGui
+		corner(box, 12)
+		stroke(box, C.btnOn, 1.5)
+		local lab = Instance.new("TextLabel")
+		lab.Size = UDim2.new(1, -20, 1, -20)
+		lab.Position = UDim2.new(0, 10, 0, 10)
+		lab.BackgroundTransparency = 1
+		lab.Text = "💀 Falha ao atualizar — executa o loadstring de novo"
+		lab.Font = Enum.Font.GothamBold
+		lab.TextSize = 13
+		lab.TextColor3 = C.text
+		lab.TextWrapped = true
+		lab.Parent = box
+	end)
+end
+local GLITCH_CHARS = "01#@$%&<>!?/\\|_█▓▒░01NJGP"
+local function randomGlitchString()
+	local s = {}
+	for _ = 1, 24 do
+		local i = math.random(1, #GLITCH_CHARS)
+		table.insert(s, GLITCH_CHARS:sub(i, i))
+	end
+	return table.concat(s)
+end
+startUpdateFlow = function()
+	if updateState.updating then return end
+	updateState.updating = true
+	hideUpdateNotification()
+	-- 1) Baixa o codigo novo ANTES da animacao, p/ validar. Se
+	-- falhar aqui, nao destroi nada: avisa e volta o painel.
+	local okFetch, code = pcall(function() return game:HttpGet(SCRIPT_URL) end)
+	if not okFetch or type(code) ~= "string" or #code < 100 then
+		updateState.updating = false
+		notifVersion.Text = "Falha ao baixar a atualização — tenta de novo"
+		notifChangelog.Text = "Não consegui baixar a versão nova. Verifica a internet e aperta \"Atualizar agora\" em \"Sobre a versão\" de novo."
+		updateNotif.Visible = true
+		return
+	end
+	updateState.newCode = code
+	-- 2) Animacao de hack: glitch na tela toda por 60 segundos.
+	main.Visible = false
+	floatBtn.Visible = false
+	updateOverlay.Visible = true
+	task.spawn(function()
+		while updateState.updating do
+			overlayGlitch.Text = randomGlitchString()
+			if math.random() > 0.5 then
+				updateOverlay.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+			else
+				updateOverlay.BackgroundColor3 = Color3.fromRGB(40, 0, 0)
+			end
+			task.wait(0.1)
+		end
+	end)
+	for i = UPDATE_ANIM_SECONDS, 1, -1 do
+		overlayCountdown.Text = i .. "s"
+		overlayFill.Size = UDim2.new((UPDATE_ANIM_SECONDS - i + 1) / UPDATE_ANIM_SECONDS, 0, 1, 0)
+		task.wait(1)
+	end
+	updateOverlay.Visible = false
+	updateState.updating = false
+	-- 3) Destroi a GUI velha COMPLETAMENTE e recarrega o script
+	-- novo pelo mesmo loadstring de sempre.
+	pcall(function() screenGui:Destroy() end)
+	local okRun = pcall(function()
+		local fn = loadstring(game:HttpGet(SCRIPT_URL))
+		fn()
+	end)
+	if not okRun then
+		showReloadError()
+	end
+end
+checkForUpdate = function()
+	if updateState.updating then return false end
+	-- Se a busca falhar (sem internet, HttpGet bloqueado), nao
+	-- faz nada e tenta de novo no proximo ciclo — nunca quebra
+	-- o painel e nunca enche a tela de erro.
+	local ok, body = pcall(function() return game:HttpGet(VERSION_URL) end)
+	if not ok or type(body) ~= "string" or body == "" then return false end
+	local version, changelog = parseVersionText(body)
+	if not version then return false end
+	updateState.latestVersion = version
+	updateState.latestChangelog = changelog
+	updateAboutSection()
+	-- So mostra a notificacao UMA vez por versao nova. Se o
+	-- usuario apertar Nao / fechar, a noticia fica guardada em
+	-- "Sobre a versão" e nao aparece de novo sozinha.
+	if isNewerVersion(version, CURRENT_VERSION) and updateState.notifiedFor ~= version then
+		updateState.notifiedFor = version
+		showUpdateNotification(version, changelog)
+	end
+	return true
+end
+notifYes.MouseButton1Click:Connect(function() safe(startUpdateFlow) end)
+notifNo.MouseButton1Click:Connect(function()
+	hideUpdateNotification()
+	updateAboutSection()
+end)
+notifClose.MouseButton1Click:Connect(function()
+	hideUpdateNotification()
+	updateAboutSection()
+end)
 
 -- ============================================================
 -- ABRIR / FECHAR / MINIMIZAR
@@ -1504,7 +1905,7 @@ end)
 -- 1) tela de carregamento ~2.5s (bolinhas + barra + @0neajx)
 -- 2) some o loading, aparece o toast "NJ GP entrou" e toca um sininho (dindon)
 -- 3) abre o painel
-print("[NJ GP] v3.5 carregado.")
+print("[NJ GP] v3.6 carregado.")
 local loadDots = {"Carregando.", "Carregando..", "Carregando..."}
 for i = 1, 25 do
 	loadingLabel.Text = loadDots[(i % 3) + 1]
@@ -1519,3 +1920,14 @@ playBellSound()
 task.wait(1.2)
 toast.Visible = false
 showPanel()
+-- SISTEMA DE ATUALIZACAO (v3.6): verifica agora e depois a cada
+-- 60 segundos (quase tempo real). Se nao apertar nada na
+-- notificacao, NADA atualiza — o painel segue na versao velha.
+updateAboutSection()
+safe(checkForUpdate)
+task.spawn(function()
+	while true do
+		task.wait(UPDATE_CHECK_INTERVAL)
+		safe(checkForUpdate)
+	end
+end)

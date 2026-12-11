@@ -1,0 +1,5 @@
+3.6
+Invisível em loop — reaplica a cada frame
+Super Pulo corrigido (JumpPower + JumpHeight)
+Homem-Aranha reescrito (parede e teto)
+Copiar avatar com lista de jogadores

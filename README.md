@@ -1,4 +1,4 @@
-# NJ GP v3.5 💀
+# NJ GP v3.6 💀
 
 Painel compacto para celular, preto semi-transparente e vermelho.
 Só poderes do **teu próprio personagem** — funciona via Delta em
@@ -10,7 +10,7 @@ Não mexe no mapa nem nos outros jogadores.
 No Delta, cola só isso e aperta Execute:
 
 ```
-loadstring(game:HttpGet("https://raw.githubusercontent.com/jeanvicen/linha-morta/main/NJ_GP.lua"))()
+loadstring(game:HttpGet("https://raw.githubusercontent.com/jeanvicen/njpainel/main/NJ_GP.lua"))()
 ```
 
 1. Aparece a tela de carregamento "NJ GP" com **@0neajx** (~2.5s)
@@ -69,6 +69,53 @@ loadstring(game:HttpGet("https://raw.githubusercontent.com/jeanvicen/linha-morta
   Highlight vermelho no corpo + placa em cima da cabeça com o
   **nome, a distância em studs e a vida**, visível de longe.
   Atualiza sozinho quando alguém entra, sai ou morre.
+- **Sobre a versão** — no fim de Poderes: mostra a **versão atual**,
+  a **versão mais recente** encontrada, o **changelog** e o botão
+  **"Atualizar agora"** (quando tem atualização) ou **"Verificar
+  atualização"** (quando está atualizado — apertar faz uma busca
+  nova no GitHub).
+
+## Sistema de atualização (v3.6)
+
+O painel verifica o arquivo `VERSION.txt` no GitHub a cada
+**60 segundos** (quase tempo real), usando `game:HttpGet` — por
+isso só funciona no contexto do executor (Delta). Se a busca
+falhar (sem internet, HttpGet bloqueado), não acontece nada e
+ele tenta de novo no próximo ciclo: o painel nunca quebra e
+nunca enche a tela de erro.
+
+Formato do `VERSION.txt` (primeira linha = versão, resto =
+novidades, uma por linha):
+
+```
+3.6
+Invisível em loop — reaplica a cada frame
+Super Pulo corrigido (JumpPower + JumpHeight)
+Homem-Aranha reescrito (parede e teto)
+Copiar avatar com lista de jogadores
+```
+
+Quando sai versão nova:
+
+1. Aparece uma notificação bonita (preta + vermelha, igual ao
+   painel): **"💀 Nova atualização disponível!"**, o número da
+   versão nova e o **changelog completo — mostrado ANTES de
+   decidir** — com dois botões: **"Sim, atualizar"** e
+   **"Não, depois"**, e um X para fechar.
+2. **Se apertar Não / fechar o X:** nada atualiza. A notícia
+   fica guardada em **"Sobre a versão"** no fim de Poderes
+   (versão atual, mais recente, changelog e botão "Atualizar
+   agora") para atualizar quando quiser.
+3. **Se apertar Sim:** aparece uma animação de hack na tela
+   toda — glitch piscando vermelho/preto, caracteres aleatórios,
+   **"ATUALIZANDO NJ GP..."** com barra de progresso e contagem
+   de **60 segundos**. Depois de 60s, a GUI velha é destruída
+   por completo e o script novo é recarregado pelo mesmo
+   loadstring. Se o recarregamento falhar, aparece a mensagem
+   **"Falha ao atualizar — executa o loadstring de novo"** e
+   nada quebra.
+4. **Se não apertar nada:** nada atualiza — o painel continua
+   funcionando na versão velha normalmente.
 - **Copiar avatar** — lista rolável com **todos os jogadores do
   servidor**: toca no nome para selecionar (a linha fica
   vermelha) e aperta **"Transformar no selecionado"** para virar
@@ -117,6 +164,10 @@ outros jogadores, nem antiban.
 - **Copiar avatar** depende do servidor do jogo: se o jogo
   resetar o avatar no servidor, nenhum painel consegue segurar.
   Funciona na maioria dos jogos.
+- **Atualização**: a verificação usa `game:HttpGet`, que só
+  existe no contexto do executor (Delta). Num LocalScript comum
+  do Studio sem HttpEnabled, a busca falha em silêncio e o
+  painel segue na versão velha — nada quebra.
 - **Invisível, voar, velocidade, pulo, atravessar parede e
   Homem-Aranha** mexem só no teu personagem, por isso funcionam
   em qualquer jogo via Delta.
@@ -125,10 +176,10 @@ outros jogadores, nem antiban.
   no respawn — mas se o jogo ficar resetando o tempo todo, o
   pulo pode voltar ao normal.
 
-## Teste local (v3.5)
+## Teste local (v3.6)
 
 Testado com Luau 0.749 real + mock do Roblox
-(`/tmp/njgp-test/`): **112 PASS / 0 FAIL** — todos os botões
+(`/tmp/njgp-test/`): **40 PASS / 0 FAIL** — todos os botões
 ligados e desligados, voo com joystick, **voo seguindo a direção
 da câmera (desce olhando para baixo, sobe olhando para cima, reto
 olhando para frente, para o lado com o joystick, paira sem
@@ -144,6 +195,13 @@ Dois, Copiar o mais próximo, Voltar ao avatar original, e não
 faz nada sem ninguém perto)**, **remoções da v3.4 confirmadas
 (sem slider de Tamanho, sem Gravidade, sem Sons de Terror, sem
 id do jumpscare no código)**, loading com sininho, caveira e
-respawn.
+respawn, e **sistema de atualização: sem notificação na mesma
+versão; busca falhando não mostra nada e não quebra o painel;
+versão nova mostra notificação com versão + changelog antes de
+decidir; Não fecha e deixa a notícia em "Sobre a versão" com
+botão "Atualizar agora"; Sim mostra a animação de hack, destrói
+a GUI velha após 60s e recarrega pelo loadstring; falha no
+reload mostra a mensagem de erro** (testado nos dois modos:
+reload OK e reload falhando, 40/40 em cada).
 O mock não simula física real nem servidor de jogo — o teste
 final dentro do jogo continua sendo no celular.
