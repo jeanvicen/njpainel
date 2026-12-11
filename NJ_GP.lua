@@ -1,9 +1,9 @@
 -- ============================================================
---  NJ GP v3.3  |  So poderes do TEU personagem
+--  NJ GP v3.4  |  So poderes do TEU personagem
 --  Mobile-first: pequeno, preto semi-transparente, vermelho.
 --  So muda o TEU personagem (coisas do cliente): voar,
---  velocidade, pulo, atravessar parede, Homem-Aranha,
---  invisivel, tamanho, gravidade, ver jogadores e copiar avatar.
+--  velocidade, super pulo, atravessar parede, Homem-Aranha,
+--  invisivel, ver jogadores e copiar avatar.
 --  Funciona via Delta em qualquer jogo, porque mexe so no
 --  teu proprio personagem — nao mexe no mapa nem nos outros.
 --
@@ -13,6 +13,12 @@
 --  Teleport p/ outros jogadores, Selfie, Flashback, Monstro,
 --  CtrlClickTP e a aba Alvo. Tudo isso mexia no mapa, nos
 --  outros jogadores ou nao funcionava fora dos teus jogos.
+--
+--  REMOVIDO NA v3.4: Tamanho, Gravidade, Sons de Terror e o som
+--  alto de jumpscare. No lugar do som alto, um sininho (dindon).
+--  Super Pulo refeito (JumpPower + JumpHeight), Homem-Aranha
+--  reescrito, Invisivel esconde o nome tambem, e Copiar Avatar
+--  ganhou lista de jogadores do servidor.
 --
 --  PULADO DE PROPOSITO (KSX Panel v4.0.4):
 --  JerkOff e FaceBang: conteudo sexualizado.
@@ -24,7 +30,7 @@
 --  1. Entra no jogo (pode ser qualquer jogo)
 --  2. Abre o Delta, cola o loadstring e aperta Execute
 --  3. Aparece a tela de carregamento "NJ GP" com @0neajx (~2.5s),
---     depois "NJ GP entrou" com um sinal alto e o painel abre
+--     depois um sininho (dindon), "NJ GP entrou" e o painel abre
 --  4. "-" esconde e mostra um botaozinho redondo "💀" perto do
 --     botao de pular. RightShift (PC) tambem abre / fecha
 -- ============================================================
@@ -51,15 +57,15 @@ local BG_TRANS = 0.25 -- pretinho meio transparente
 -- ---------- ESTADO ----------
 local state = {
 	fly = false, noclip = false, invisible = false, esp = false,
-	spider = false, horror = false,
+	spider = false,
 	walkSpeed = 16, jumpPower = 50, flySpeed = 50,
-	gravity = 196.2, bodyScale = 1,
 }
 local flyUp = false
 local invisibleSaved = {} -- [instance] = transparencia original
+local invisibleConn = nil -- DescendantAdded p/ sumir partes novas
+local savedDisplayDistanceType = nil -- DisplayDistanceType original
 local espItems = {} -- {hl=Highlight, gui=BillboardGui, label=TextLabel, plr=Player}
 local mySavedDescription = nil -- HumanoidDescription original (p/ voltar ao avatar)
-local horrorSound = nil
 
 -- ---------- HELPERS DE PERSONAGEM (sempre re-busca, nunca guarda morto) ----------
 local function getCharacter()
@@ -213,25 +219,29 @@ loadingLabel.TextSize = 14
 loadingLabel.TextColor3 = C.muted
 loadingLabel.Parent = loading
 
--- som ALTO de entrada: sinal de "ligou"
-local function playStartupSound()
+-- sininho "dindon" quando o painel aparece: dois tons suaves
+-- (ding-dong) com o som interno do Roblox, volume baixo (1).
+-- O som alto de jumpscare da v3.3 foi REMOVIDO.
+local function playBellSound()
 	pcall(function()
-		local s = Instance.new("Sound")
-		s.SoundId = "rbxassetid://6754147732" -- Horror Jumpscare
-		s.Volume = 3
-		s.PlaybackSpeed = 1
-		s.Parent = PlayerGui
-		s:Play()
-		task.delay(3, function() pcall(function() s:Destroy() end) end)
-	end)
-	pcall(function()
-		local s2 = Instance.new("Sound")
-		s2.SoundId = "rbxasset://sounds/electronicpianosound.mp3"
-		s2.Volume = 0.6
-		s2.PlaybackSpeed = 2
-		s2.Parent = PlayerGui
-		s2:Play()
-		task.delay(2, function() pcall(function() s2:Destroy() end) end)
+		local s1 = Instance.new("Sound")
+		s1.SoundId = "rbxasset://sounds/electronicpianosound.mp3"
+		s1.Volume = 1
+		s1.PlaybackSpeed = 1.5
+		s1.Parent = PlayerGui
+		s1:Play()
+		task.delay(0.35, function()
+			pcall(function()
+				local s2 = Instance.new("Sound")
+				s2.SoundId = "rbxasset://sounds/electronicpianosound.mp3"
+				s2.Volume = 1
+				s2.PlaybackSpeed = 1
+				s2.Parent = PlayerGui
+				s2:Play()
+				task.delay(1.5, function() pcall(function() s2:Destroy() end) end)
+			end)
+		end)
+		task.delay(2, function() pcall(function() s1:Destroy() end) end)
 	end)
 end
 
@@ -270,7 +280,7 @@ local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -80, 1, 0)
 title.Position = UDim2.new(0, 10, 0, 0)
 title.BackgroundTransparency = 1
-title.Text = "💀 NJ GP  v3.3"
+title.Text = "💀 NJ GP  v3.4"
 title.Font = Enum.Font.GothamBold
 title.TextSize = 13
 title.TextColor3 = C.text
@@ -534,7 +544,18 @@ local function setWalkSpeed(v)
 end
 local function setJumpPower(v)
 	state.jumpPower = v
-	safe(function() getHumanoid().JumpPower = v end)
+	safe(function()
+		local hum = getHumanoid()
+		-- POR QUE OS DOIS: jogos novos usam JumpHeight
+		-- (UseJumpPower = false, o padrao de lugar novo) e jogos
+		-- velhos usam JumpPower (UseJumpPower = true). Setar so
+		-- JumpPower nao faz NADA nos jogos novos — era o bug da
+		-- v3.3. JumpHeight = JumpPower * 0.144 (50 de forca =
+		-- 7.2 studs de altura, o padrao do Roblox).
+		hum.JumpPower = v
+		pcall(function() hum.JumpHeight = v * 0.144 end)
+		pcall(function() hum.UseJumpPower = true end)
+	end)
 end
 
 -- ---------- VOAR (direcao da CAMERA, v3.1) ----------
@@ -585,6 +606,7 @@ local function startFlyPhysics()
 	end)
 	if flyConn then flyConn:Disconnect() end
 	local curVel = Vector3.new(0, 0, 0)
+	local tiltPitch, tiltRoll = 0, 0
 	local t = 0
 	flyConn = RunService.RenderStepped:Connect(function(dt)
 		if not state.fly then return end
@@ -647,14 +669,18 @@ local function startFlyPhysics()
 		end
 		target = target + Vector3.new(0, up * state.flySpeed, 0)
 		if fwdAmt ~= 0 or strafeAmt ~= 0 or up ~= 0 then
-			target = target + Vector3.new(0, math.sin(t * 3) * 2, 0)
+			target = target + Vector3.new(0, math.sin(t * 2) * 1, 0)
 		end
 		-- aceleracao / desaceleracao suave (lerp)
 		curVel = curVel:Lerp(target, math.clamp(dt * 8, 0, 1))
 		if b then b.Velocity = curVel end
-		-- inclina p/ frente enquanto voa (quanto mais rapido, mais inclina)
+		-- ANIMAÇÃO DO VOO (v3.4): inclinação suave p/ frente +
+		-- rolagem p/ o lado + balanço leve. O tilt é suavizado
+		-- (lerp) p/ a animação não ficar dura / travada.
+		tiltPitch = tiltPitch + ((-14 * fwdAmt) - tiltPitch) * math.clamp(dt * 6, 0, 1)
+		tiltRoll = tiltRoll + ((10 * strafeAmt) - tiltRoll) * math.clamp(dt * 6, 0, 1)
 		if g then
-			local tilt = CFrame.Angles(math.rad(-14 * fwdAmt), 0, 0)
+			local tilt = CFrame.Angles(math.rad(tiltPitch + math.sin(t * 2) * 2), 0, math.rad(tiltRoll))
 			g.CFrame = cam.CFrame * tilt
 		end
 	end)
@@ -716,25 +742,72 @@ end
 -- ---------- INVISIVEL (p/ TODOS os jogadores) ----------
 -- Transparencia 1 em TUDO do teu personagem: todas as BaseParts
 -- (inclui o HumanoidRootPart e o Handle dos acessorios), Decals
--- (o rosto) e Textures. Como e o TEU personagem, a transparencia
--- replica p/ o servidor e os outros jogadores nao te veem.
--- Salva o valor original de cada um e restaura ao desligar.
+-- (o rosto) e Textures. Alem disso, esconde o NOME e a barra de
+-- vida: Humanoid.DisplayDistanceType = None faz nenhum jogador
+-- ver teu nome nem tua vida (pesquisa: DisplayDistanceType None
+-- e a prioridade maxima — ninguem ve, em nenhuma circunstancia).
+-- Como e o TEU personagem, a transparencia replica p/ o servidor
+-- e os outros jogadores nao te veem. Salva o valor original de
+-- cada um e restaura ao desligar. Se alguma parte nova entrar no
+-- personagem enquanto invisivel, some ela tambem (DescendantAdded).
+-- PROVA 100%: so pedindo p/ um amigo no jogo se ele te ve — o
+-- painel nao tem como ver pelos teus olhos o que os outros veem.
 local function applyInvisible()
 	safe(function()
 		local char = getCharacter()
+		local hum = char:FindFirstChildOfClass("Humanoid")
+		if hum then
+			pcall(function()
+				if savedDisplayDistanceType == nil then
+					savedDisplayDistanceType = hum.DisplayDistanceType
+				end
+				if Enum.HumanoidDisplayDistanceType then
+					hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+				end
+			end)
+		end
 		for _, inst in ipairs(char:GetDescendants()) do
 			if inst:IsA("BasePart") or inst:IsA("Decal") or inst:IsA("Texture") then
 				if invisibleSaved[inst] == nil then invisibleSaved[inst] = inst.Transparency end
 				inst.Transparency = 1
+			elseif inst:IsA("BillboardGui") then
+				-- placa de nome de algum jogo: esconde tambem
+				if invisibleSaved[inst] == nil then invisibleSaved[inst] = inst.Enabled end
+				inst.Enabled = false
 			end
 		end
+		-- se alguma parte nova entrar no personagem enquanto
+		-- invisivel (ex: acessorio), some ela tambem
+		if invisibleConn then invisibleConn:Disconnect() end
+		invisibleConn = char.DescendantAdded:Connect(function(inst)
+			if not state.invisible then return end
+			pcall(function()
+				if inst:IsA("BasePart") or inst:IsA("Decal") or inst:IsA("Texture") then
+					if invisibleSaved[inst] == nil then invisibleSaved[inst] = inst.Transparency end
+					inst.Transparency = 1
+				elseif inst:IsA("BillboardGui") then
+					if invisibleSaved[inst] == nil then invisibleSaved[inst] = inst.Enabled end
+					inst.Enabled = false
+				end
+			end)
+		end)
 	end)
 end
 local function restoreInvisible()
+	if invisibleConn then invisibleConn:Disconnect() invisibleConn = nil end
 	for inst, t in pairs(invisibleSaved) do
-		pcall(function() inst.Transparency = t end)
+		pcall(function()
+			if inst:IsA("BillboardGui") then inst.Enabled = t else inst.Transparency = t end
+		end)
 	end
 	invisibleSaved = {}
+	pcall(function()
+		local hum = getHumanoidNow()
+		if hum and savedDisplayDistanceType ~= nil then
+			hum.DisplayDistanceType = savedDisplayDistanceType
+			savedDisplayDistanceType = nil
+		end
+	end)
 end
 local function toggleInvisible()
 	state.invisible = not state.invisible
@@ -742,196 +815,158 @@ local function toggleInvisible()
 	return state.invisible
 end
 
--- ---------- TAMANHO ----------
--- 1) Model:ScaleTo (oficial do Roblox, R6 e R15) — o mais confiavel.
--- 2) BodyScale + HumanoidDescription (R15) como reforco: os
--- NumberValues replicam p/ o servidor e os outros jogadores veem.
--- Reaplicado no respawn. Limite honesto: alguns jogos resetam a
--- escala no servidor (script do jogo), ai nenhum painel segura.
-local function setBodyScale(scale)
-	state.bodyScale = math.clamp(scale, 0.5, 3)
-	local s = state.bodyScale
-	safe(function()
-		local char = getCharacterNow()
-		if char then pcall(function() char:ScaleTo(s) end) end
-	end)
-	safe(function()
-		local hum = getHumanoidNow()
-		if not hum then return end
-		if hum.RigType ~= Enum.HumanoidRigType.R15 then return end
-		for _, name in ipairs({"BodyHeightScale", "BodyWidthScale", "BodyDepthScale", "HeadScale"}) do
-			local v = hum:FindFirstChild(name)
-			if v then v.Value = s end
-		end
-		pcall(function()
-			local desc = hum:GetAppliedDescription()
-			desc.HeightScale = s
-			desc.WidthScale = s
-			desc.DepthScale = s
-			desc.HeadScale = s
-			hum:ApplyDescription(desc)
-		end)
-	end)
-	return state.bodyScale
-end
-
--- ---------- SONS DE TERROR ----------
--- Som em loop dentro do HumanoidRootPart do TEU personagem: como
--- o personagem e replicado p/ o servidor, quem esta perto escuta
--- o som vindo de ti. Melhor nos teus jogos; em jogo de fora o
--- servidor pode mutar o asset ou limitar o alcance.
-local HORROR_SOUND_ID = "rbxassetid://1835337424" -- "Scary Ambience"
-local function stopHorrorSound()
-	if horrorSound then
-		pcall(function() horrorSound:Stop() horrorSound:Destroy() end)
-		horrorSound = nil
-	end
-	local char = getCharacterNow()
-	if char then
-		local r = char:FindFirstChild("HumanoidRootPart")
-		if r then
-			local old = r:FindFirstChild("NJGP_Horror")
-			if old then pcall(function() old:Destroy() end) end
-		end
-	end
-end
-local function startHorrorSound()
-	stopHorrorSound()
-	safe(function()
-		local root = getRoot()
-		local s = Instance.new("Sound")
-		s.Name = "NJGP_Horror"
-		s.SoundId = HORROR_SOUND_ID
-		s.Volume = 5
-		s.Looped = true
-		s.RollOffMinDistance = 5
-		s.RollOffMaxDistance = 60
-		s.Parent = root
-		s:Play()
-		horrorSound = s
-	end)
-end
-local function toggleHorror()
-	state.horror = not state.horror
-	if state.horror then startHorrorSound() else stopHorrorSound() end
-	return state.horror
-end
-
--- ---------- HOMEM-ARANHA (parede E teto, reescrito v3.0) ----------
--- Encosta numa parede ou no teto e ANDA NA SUPERFICIE: o movimento
--- do joystick e projetado no plano da superficie, entao tu anda
--- ao longo da parede / do teto sem ficar encalhado (bug da v2.0:
--- o personagem so subia e travava). A camera inclina e acompanha
--- como se tu estivesse na superficie. Sem superficie por 0.3s
--- (ou ao desligar), tudo volta ao normal e a gravidade continua
--- normal — o modo nao muda a gravidade, so a orientacao.
-local spider = {surface = nil, normal = nil, noHitTime = 0, savedCam = nil}
-local function exitSpiderSurface()
-	if not spider.surface then return end
-	spider.surface = nil
+-- ---------- HOMEM-ARANHA (parede E teto, reescrito v3.4) ----------
+-- BUG DA v3.3 (por que ainda travava): o Humanoid continuava no
+-- modo normal enquanto o codigo mudava o CFrame a cada frame — a
+-- fisica do personagem (gravidade + andar) brigava com a posicao
+-- forcada e ele ficava tremendo / encalhado na parede.
+-- v3.4: enquanto grudado, o Humanoid fica em PlatformStand (ele
+-- para de brigar) e o AutoRotate desliga. O movimento e projetado
+-- no plano da superficie; ao sair, tudo volta ao normal.
+-- Como funciona: raycast p/ frente acha parede (4 studs), raycast
+-- p/ cima acha teto (3 studs). Grudado, anda AO LONGO da
+-- superficie; empurrando P/ DENTRO da parede, SOBE. A camera
+-- inclina junto (Scriptable) e volta ao sair. Sem superficie por
+-- 0.3s, solta sozinho. Desligar solta na hora.
+local spider = {attached = false, normal = nil, surface = nil, noHitTime = 0, savedCam = nil}
+local function detachSpider()
+	if not spider.attached then return end
+	spider.attached = false
 	spider.normal = nil
+	spider.surface = nil
 	spider.noHitTime = 0
 	local cam = workspace.CurrentCamera
 	if cam and spider.savedCam then
-		cam.CameraType = spider.savedCam
+		pcall(function() cam.CameraType = spider.savedCam end)
 		spider.savedCam = nil
 	end
 	safe(function()
-		local root = getRoot()
-		local pos = root.CFrame.Position
-		root.CFrame = CFrame.new(pos, pos + Vector3.new(0, 0, -1))
+		local hum = getHumanoidNow()
+		if hum then
+			hum.PlatformStand = false
+			pcall(function() hum.AutoRotate = true end)
+		end
+		local char = getCharacterNow()
+		local root = char and char:FindFirstChild("HumanoidRootPart")
+		if root then
+			local pos = root.CFrame.Position
+			local fwd = Vector3.new(0, 0, -1)
+			if cam then
+				local cl = cam.CFrame.LookVector
+				fwd = Vector3.new(cl.X, 0, cl.Z)
+				if fwd.Magnitude < 0.1 then fwd = Vector3.new(0, 0, -1) else fwd = fwd.Unit end
+			end
+			root.CFrame = CFrame.new(pos, pos + fwd)
+		end
 	end)
 end
 local function toggleSpider()
 	state.spider = not state.spider
 	if state.spider then
-		spider = {surface = nil, normal = nil, noHitTime = 0, savedCam = nil}
+		spider = {attached = false, normal = nil, surface = nil, noHitTime = 0, savedCam = nil}
 		if spiderConn then spiderConn:Disconnect() end
 		spiderConn = RunService.RenderStepped:Connect(function(dt)
 			if not state.spider then return end
 			safe(function()
-				local root = getRoot()
-				local hum = getHumanoid()
+				local char = getCharacterNow()
+				if not char then return end
+				local root = char:FindFirstChild("HumanoidRootPart")
+				local hum = char:FindFirstChildOfClass("Humanoid")
+				if not root or not hum then return end
 				local cam = workspace.CurrentCamera
 				local params = RaycastParams.new()
-				params.FilterDescendantsInstances = {LocalPlayer.Character}
+				params.FilterDescendantsInstances = {char}
 				params.FilterType = Enum.RaycastFilterType.Exclude
 				-- direcao que o jogador quer ir (joystick / WASD)
 				local moveDir = hum.MoveDirection
 				if moveDir.Magnitude < 0.1 and cam then
-					moveDir = cam.CFrame.LookVector
-					moveDir = Vector3.new(moveDir.X, 0, moveDir.Z)
+					local cl = cam.CFrame.LookVector
+					moveDir = Vector3.new(cl.X, 0, cl.Z)
 					if moveDir.Magnitude > 0.1 then moveDir = moveDir.Unit end
 				end
-				-- 1) procura superficie: parede na frente (4 studs) ou
-				-- teto em cima (3 studs, quando ta andando debaixo dele)
-				local hit = nil
-				if moveDir.Magnitude > 0.1 then
-					hit = workspace:Raycast(root.Position, moveDir * 4, params)
-				end
-				if not hit then
-					hit = workspace:Raycast(root.Position, Vector3.new(0, 3, 0), params)
-				end
-				if hit and hit.Normal then
-					local normal = hit.Normal
-					local isCeiling = normal.Y < -0.7
-					local surf = isCeiling and "ceiling" or "wall"
-					if spider.surface ~= surf then
-						-- entrou numa superficie nova (ou trocou parede/teto)
-						spider.surface = surf
+				if not spider.attached then
+					-- procura superficie: parede na frente (4 studs)
+					-- ou teto em cima (3 studs)
+					local hit = nil
+					if moveDir.Magnitude > 0.1 then
+						hit = workspace:Raycast(root.Position, moveDir * 4, params)
+					end
+					if not hit then
+						hit = workspace:Raycast(root.Position, Vector3.new(0, 3, 0), params)
+					end
+					if hit and hit.Normal then
+						local normal = hit.Normal
+						local isCeiling = normal.Y < -0.7
+						spider.attached = true
+						spider.surface = isCeiling and "ceiling" or "wall"
 						spider.normal = normal
 						spider.noHitTime = 0
+						hum.PlatformStand = true
+						pcall(function() hum.AutoRotate = false end)
 						if cam and not spider.savedCam then
 							spider.savedCam = cam.CameraType
-							cam.CameraType = Enum.CameraType.Scriptable
+							pcall(function() cam.CameraType = Enum.CameraType.Scriptable end)
 						end
 					end
-					spider.noHitTime = 0
-					spider.normal = normal
-					-- anda AO LONGO da superficie: projeta o movimento no plano
-					local along = moveDir - normal * moveDir:Dot(normal)
-					if along.Magnitude > 0.1 then along = along.Unit end
-					local speed = math.max(hum.WalkSpeed, 16)
-					-- empurrando P/ DENTRO da parede: SOBE (escala a parede,
-					-- como o Homem-Aranha). Sem isso, empurrar p/ frente
-					-- numa parede nao movia nada e parecia travado (bug v2.0).
+					return
+				end
+				-- GRUDADO: confirma que a superficie ainda ta ai
+				local normal = spider.normal
+				local confirm = workspace:Raycast(root.Position, normal * -3, params)
+				if not confirm then
+					spider.noHitTime = spider.noHitTime + dt
+					if spider.noHitTime > 0.3 then detachSpider() end
+					return
+				end
+				spider.noHitTime = 0
+				spider.normal = confirm.Normal
+				normal = confirm.Normal
+				local isCeiling = spider.surface == "ceiling"
+				-- movimento projetado no plano da superficie
+				local along = moveDir - normal * moveDir:Dot(normal)
+				if along.Magnitude > 0.1 then along = along.Unit end
+				local speed = math.max(hum.WalkSpeed, 16)
+				-- empurrando P/ DENTRO da parede: SOBE (escala a parede).
+				-- "Cima" da superficie = Y do mundo projetado no plano.
+				local climb = Vector3.new(0, 0, 0)
+				if not isCeiling then
 					local intoWall = moveDir:Dot(normal * -1)
-					local climbUp = 0
-					if intoWall > 0.2 then climbUp = 6 * dt end
-					local newPos = root.Position + along * speed * dt + Vector3.new(0, climbUp, 0)
-					-- gruda na superficie: fica a 2.2 studs dela. Projeta
-					-- a posicao no plano da superficie (sem deriva: se
-					-- so somasse 2.2 a cada frame, ele ia se afastando
-					-- da parede aos poucos).
-					local d = (newPos - hit.Position):Dot(normal)
-					newPos = newPos + normal * (2.2 - d)
-					if isCeiling then
-						-- teto: de cabeca p/ baixo, pendurado no teto
-						local yaw = 0
-						if cam then yaw = math.atan2(-cam.CFrame.LookVector.X, -cam.CFrame.LookVector.Z) end
-						root.CFrame = CFrame.new(newPos) * CFrame.Angles(math.rad(180), yaw, 0)
-						if cam then
+					if intoWall > 0.2 then
+						local up = Vector3.new(0, 1, 0)
+						local surfUp = up - normal * up:Dot(normal)
+						if surfUp.Magnitude > 0.1 then climb = surfUp.Unit * 6 * dt end
+					end
+				end
+				local newPos = root.Position + along * speed * dt + climb
+				-- gruda a 2.2 studs da superficie (projeta no plano,
+				-- sem deriva: nao soma 2.2 a cada frame)
+				local d = (newPos - confirm.Position):Dot(normal)
+				newPos = newPos + normal * (2.2 - d)
+				if isCeiling then
+					-- teto: de cabeca p/ baixo, pendurado no teto
+					local yaw = 0
+					if cam then yaw = math.atan2(-cam.CFrame.LookVector.X, -cam.CFrame.LookVector.Z) end
+					root.CFrame = CFrame.new(newPos) * CFrame.Angles(math.rad(180), yaw, 0)
+					if cam then
+						pcall(function()
 							cam.CFrame = CFrame.new(newPos + Vector3.new(0, -6, 0) + cam.CFrame.LookVector * 4, newPos)
-						end
-					else
-						-- parede: de costas p/ parede, olhando p/ fora
-						root.CFrame = CFrame.new(newPos, newPos - normal)
-						if cam then
-							local camPos = newPos + normal * 9 + Vector3.new(0, 3, 0)
-							cam.CFrame = CFrame.new(camPos, newPos)
-						end
+						end)
 					end
 				else
-					if spider.surface then
-						spider.noHitTime = spider.noHitTime + dt
-						if spider.noHitTime > 0.3 then exitSpiderSurface() end
+					-- parede: de costas p/ parede, olhando p/ fora
+					root.CFrame = CFrame.new(newPos, newPos - normal)
+					if cam then
+						pcall(function()
+							local camPos = newPos + normal * 9 + Vector3.new(0, 3, 0)
+							cam.CFrame = CFrame.new(camPos, newPos)
+						end)
 					end
 				end
 			end)
 		end)
 	else
 		if spiderConn then spiderConn:Disconnect() spiderConn = nil end
-		exitSpiderSurface()
+		detachSpider()
 	end
 	return state.spider
 end
@@ -1081,6 +1116,7 @@ end
 -- Salva a tua aparencia antes p/ poder voltar. Limite honesto:
 -- alguns jogos resetam o avatar no servidor, ai o clone nao segura.
 local mySavedAvatar = nil -- aparencia original (p/ voltar ao avatar)
+local selectedAvatarPlayer = nil -- jogador escolhido na lista
 local function snapshotAvatar(char)
 	local snap = {accessories = {}, shirt = nil, pants = nil, graphic = nil, colors = nil, face = nil}
 	for _, c in ipairs(char:GetChildren()) do
@@ -1186,14 +1222,14 @@ local function copyAnimateIds(myChar, targetChar)
 		end
 	end)
 end
-local function cloneAvatar()
-	local target = findNearestPlayer()
+local function cloneAvatar(targetPlayer)
+	local target = targetPlayer or findNearestPlayer()
 	if not target or not target.Character then return false end
 	local myChar = getCharacterNow()
 	if not myChar then return false end
 	local targetChar = target.Character
 	local targetHum = targetChar:FindFirstChildOfClass("Humanoid")
-	if not targetHum then return false end
+	if not targetHum or targetHum.Health <= 0 then return false end
 	if not mySavedAvatar then
 		mySavedAvatar = snapshotAvatar(myChar)
 		pcall(function()
@@ -1265,36 +1301,86 @@ do
 	addToggle(tab, "Homem-Aranha", function() return state.spider end, toggleSpider)
 	addSub(tab, "Gruda na parede E no teto e anda na superfície. A câmera inclina junto. Sai sozinho quando acaba a superfície.")
 	addToggle(tab, "Invisível", function() return state.invisible end, toggleInvisible)
-	addSub(tab, "Fica invisível p/ TODOS os jogadores: corpo, rosto e acessórios somem. Os outros não te veem.")
-	addLabel(tab, "Tamanho — todo mundo vê:")
-	local scaleLabel = addSub(tab, "Tamanho atual: 1.00x")
-	local function refreshScale()
-		scaleLabel.Text = string.format("Tamanho atual: %.2fx", state.bodyScale)
-	end
-	local _, setSizeSlider = addSlider(tab, "Tamanho", 0.5, 3.0, 1, function(v)
-		setBodyScale(v)
-		refreshScale()
-	end, 2)
-	local n1 = addButton(tab, "Normal 1x")
-	n1.MouseButton1Click:Connect(function()
-		setBodyScale(1) if setSizeSlider then setSizeSlider(1) end refreshScale()
-	end)
-	local n3 = addButton(tab, "Gigante 3x")
-	n3.MouseButton1Click:Connect(function()
-		setBodyScale(3) if setSizeSlider then setSizeSlider(3) end refreshScale()
-	end)
-	addSub(tab, "Usa o ScaleTo oficial do Roblox (R6 e R15). Se o jogo resetar o tamanho no servidor, nenhum painel segura.")
-	addSlider(tab, "Gravidade", 0, 300, 196, function(v)
-		state.gravity = v
-		workspace.Gravity = v
-	end)
+	addSub(tab, "Invisível p/ todos: corpo, rosto, acessórios e NOME somem — ninguém te vê nem o teu nome. Pede p/ um amigo confirmar no jogo se ele te vê.")
 	addLabel(tab, "Ver jogadores (ESP):")
 	addToggle(tab, "Ver Jogadores", function() return state.esp end, toggleESP)
 	addSub(tab, "Mostra TODOS os jogadores do mapa: uma marca vermelha no corpo e uma placa em cima da cabeça com o NOME, a DISTÂNCIA em studs e a VIDA, visível de longe. Atualiza sozinho quando alguém entra ou sai.")
-	addLabel(tab, "Sons de terror:")
-	addToggle(tab, "Sons de Terror", function() return state.horror end, toggleHorror)
-	addSub(tab, "Toca um som de terror em loop no teu personagem — os outros jogadores perto de ti escutam. Desliga p/ parar o som. Funciona melhor nos teus jogos.")
 	addLabel(tab, "Copiar avatar:")
+	addSub(tab, "Escolhe um jogador na lista e aperta Transformar, ou copia o mais próximo de ti. Os outros te veem igual a ele.")
+	-- LISTA DE JOGADORES DO SERVIDOR (rolavel, atualiza sozinha)
+	local avatarList = Instance.new("ScrollingFrame")
+	avatarList.Name = "AvatarList"
+	avatarList.Size = UDim2.new(1, 0, 0, 96)
+	avatarList.BackgroundColor3 = C.bg2
+	avatarList.BackgroundTransparency = BG_TRANS
+	avatarList.BorderSizePixel = 0
+	avatarList.ScrollBarThickness = 3
+	avatarList.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	avatarList.CanvasSize = UDim2.new(0, 0, 0, 0)
+	avatarList.Parent = tab
+	corner(avatarList, 7)
+	local listLayout = Instance.new("UIListLayout")
+	listLayout.Padding = UDim.new(0, 3)
+	listLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	listLayout.Parent = avatarList
+	local listPad = Instance.new("UIPadding")
+	listPad.PaddingTop = UDim.new(0, 4)
+	listPad.PaddingLeft = UDim.new(0, 4)
+	listPad.PaddingRight = UDim.new(0, 4)
+	listPad.PaddingBottom = UDim.new(0, 4)
+	listPad.Parent = avatarList
+	local function refreshAvatarList()
+		for _, c in ipairs(avatarList:GetChildren()) do
+			if c:IsA("TextButton") then pcall(function() c:Destroy() end) end
+		end
+		local players = Players:GetPlayers()
+		table.sort(players, function(a, b) return a.DisplayName < b.DisplayName end)
+		for _, plr in ipairs(players) do
+			if plr ~= LocalPlayer then
+				local row = Instance.new("TextButton")
+				row.Size = UDim2.new(1, 0, 0, 26)
+				row.BackgroundColor3 = (selectedAvatarPlayer == plr) and C.btnOn or C.btn
+				row.Text = plr.DisplayName .. " (@" .. plr.Name .. ")"
+				row.Font = Enum.Font.Gotham
+				row.TextSize = 12
+				row.TextColor3 = C.text
+				row.Parent = avatarList
+				corner(row, 6)
+				row.MouseButton1Click:Connect(function()
+					selectedAvatarPlayer = plr
+					refreshAvatarList()
+				end)
+			end
+		end
+	end
+	Players.PlayerAdded:Connect(function() refreshAvatarList() end)
+	Players.PlayerRemoving:Connect(function(plr)
+		if selectedAvatarPlayer == plr then selectedAvatarPlayer = nil end
+		refreshAvatarList()
+	end)
+	-- atualiza a lista quando o painel abre
+	pcall(function()
+		main:GetPropertyChangedSignal("Visible"):Connect(function()
+			if main.Visible then refreshAvatarList() end
+		end)
+	end)
+	refreshAvatarList()
+	local transformBtn = addButton(tab, "Transformar no selecionado 👤")
+	transformBtn.MouseButton1Click:Connect(function()
+		if not selectedAvatarPlayer then
+			transformBtn.Text = "Escolhe um jogador na lista!"
+			task.wait(1.5)
+			transformBtn.Text = "Transformar no selecionado 👤"
+			return
+		end
+		if cloneAvatar(selectedAvatarPlayer) then
+			transformBtn.Text = "Virou " .. selectedAvatarPlayer.DisplayName .. "! ✓"
+		else
+			transformBtn.Text = "Não deu p/ copiar esse jogador"
+		end
+		task.wait(1.5)
+		transformBtn.Text = "Transformar no selecionado 👤"
+	end)
 	local cloneBtn = addButton(tab, "Copiar avatar do mais próximo 👥")
 	cloneBtn.MouseButton1Click:Connect(function()
 		if cloneAvatar() then
@@ -1315,14 +1401,13 @@ do
 		task.wait(1.5)
 		restoreBtn.Text = "Voltar ao meu avatar ↩️"
 	end)
-	addSub(tab, "Copia o avatar do jogador mais próximo — roupa, rosto, cabelo, acessórios, cores do corpo e animações — peça por peça, direto no teu personagem, e os outros jogadores te veem igual a ele. Se o jogo resetar o avatar no servidor, o clone não segura. Só dentro do jogo: quando tu sai, volta ao normal.")
+	addSub(tab, "Copia o avatar — roupa, rosto, cabelo, acessórios, cores do corpo e animações — peça por peça, direto no teu personagem, e os outros jogadores te veem igual a ele. Se o jogo resetar o avatar no servidor, o clone não segura. Só dentro do jogo: quando tu sai, volta ao normal.")
 end
 
 -- ============================================================
 -- ABRIR / FECHAR / MINIMIZAR
 -- ============================================================
 showTab("Poderes")
-workspace.Gravity = 196.2
 
 local function hidePanel()
 	main.Visible = false
@@ -1350,19 +1435,18 @@ LocalPlayer.CharacterAdded:Connect(function(char)
 		local hum = char:WaitForChild("Humanoid")
 		hum.WalkSpeed = state.walkSpeed
 		hum.JumpPower = state.jumpPower
-		workspace.Gravity = state.gravity
-		if state.bodyScale ~= 1 then setBodyScale(state.bodyScale) end
+		pcall(function() hum.JumpHeight = state.jumpPower * 0.144 end)
+		pcall(function() hum.UseJumpPower = true end)
 		if state.invisible then task.wait(0.2) applyInvisible() end
-		if state.horror then startHorrorSound() end
 		if state.fly then startFlyPhysics() end
 	end)
 end)
 
 -- ---------- SEQUENCIA DE ENTRADA ----------
 -- 1) tela de carregamento ~2.5s (bolinhas + barra + @0neajx)
--- 2) some o loading, aparece o toast "NJ GP entrou" e toca o sinal alto
+-- 2) some o loading, aparece o toast "NJ GP entrou" e toca um sininho (dindon)
 -- 3) abre o painel
-print("[NJ GP] v3.3 carregado.")
+print("[NJ GP] v3.4 carregado.")
 local loadDots = {"Carregando.", "Carregando..", "Carregando..."}
 for i = 1, 25 do
 	loadingLabel.Text = loadDots[(i % 3) + 1]
@@ -1373,7 +1457,7 @@ loadingLabel.Text = "Carregando..."
 loadFill.Size = UDim2.new(1, 0, 1, 0)
 loading.Visible = false
 toast.Visible = true
-playStartupSound()
+playBellSound()
 task.wait(1.2)
 toast.Visible = false
 showPanel()
