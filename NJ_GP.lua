@@ -1,5 +1,5 @@
 -- ============================================================
---  NJ GP v3.6  |  So poderes do TEU personagem
+--  NJ GP v3.7  |  So poderes do TEU personagem
 --  Mobile-first: pequeno, preto semi-transparente, vermelho.
 --  So muda o TEU personagem (coisas do cliente): voar,
 --  velocidade, super pulo, atravessar parede, Homem-Aranha,
@@ -33,6 +33,16 @@
 --  de Poderes. Se apertar Sim, aparece uma animacao de hack
 --  (glitch, 60s) e depois recarrega o script novo pelo loadstring.
 --  Se nao apertar nada, nada atualiza.
+--
+--  v3.7: VOO REESCRITO com o metodo moderno — LinearVelocity +
+--  AlignOrientation (num Attachment) como primario, e
+--  AssemblyLinearVelocity setado direto a cada tick como
+--  garantia. O BodyVelocity/BodyGyro deprecated da v3.6 era
+--  ignorado em jogos com fisica nova / autoridade do servidor,
+--  por isso o voo funcionava em alguns jogos e em outros nao
+--  ia p/ lugar nenhum. Loop agora no Heartbeat (fisica), nao
+--  no RenderStepped, e o Homem-Aranha pausa enquanto o voo
+--  esta ligado (senao brigava pelo CFrame).
 --
 --  PULADO DE PROPOSITO (KSX Panel v4.0.4):
 --  JerkOff e FaceBang: conteudo sexualizado.
@@ -84,7 +94,7 @@ local flyUp = false
 -- que so existe no contexto do executor (Delta) — num LocalScript
 -- comum do Studio sem HttpEnabled, a busca falha em silencio e o
 -- painel continua funcionando normal na versao antiga.
-local CURRENT_VERSION = "3.6"
+local CURRENT_VERSION = "3.7"
 local VERSION_URL = "https://raw.githubusercontent.com/jeanvicen/njpainel/main/VERSION.txt"
 local SCRIPT_URL = "https://raw.githubusercontent.com/jeanvicen/njpainel/main/NJ_GP.lua"
 local UPDATE_CHECK_INTERVAL = 60 -- segundos (quase tempo real)
@@ -360,7 +370,7 @@ local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -80, 1, 0)
 title.Position = UDim2.new(0, 10, 0, 0)
 title.BackgroundTransparency = 1
-title.Text = "💀 NJ GP  v3.6"
+title.Text = "💀 NJ GP  v3.7"
 title.Font = Enum.Font.GothamBold
 title.TextSize = 13
 title.TextColor3 = C.text
@@ -787,45 +797,122 @@ local function setJumpPower(v)
 	end)
 end
 
--- ---------- VOAR (direcao da CAMERA, v3.1) ----------
--- BUG DA v3.0 (por isso nao funcionava no celular): a velocidade
--- era montada com Vector3.new(move.X, 0, move.Z) — o Y da camera
--- era JOGADO FORA. Olhar p/ baixo ou p/ cima nao fazia nada, so
--- o botao de pular subia. Alem disso, o Humanoid brigava com o
--- voo (PlatformStand era setado 1x so, e nunca ia p/ Physics).
--- v3.1: voa NA DIRECAO QUE A CAMERA OLHA. Joystick p/ frente =
--- voa p/ onde tu ta olhando: olhando p/ baixo, DESCE; olhando
--- p/ cima, SOBE; olhando p/ frente, vai reto. Joystick p/ os
--- lados = voa p/ os lados (relativo a camera). Pular da um
--- empurrao extra p/ cima, Ctrl (PC) desce. Aceleracao suave
--- (lerp) + inclinacao p/ frente + balanco leve, p/ nao ficar
--- duro — os outros jogadores veem o personagem voando inclinado.
--- PlatformStand + estado Physics sao reafirmados todo tick, e
--- BodyVelocity/BodyGyro sao recriados se sumirem (respawn).
--- Desligar destroi tudo e volta a andar normal.
+-- ---------- VOAR (direcao da CAMERA, v3.7) ----------
+-- PESQUISA (feita antes de arrumar): o voo da v3.6 usava
+-- BodyVelocity + BodyGyro, que sao DEPRECATED no Roblox e
+-- em setups de fisica novos / jogos com autoridade do servidor
+-- eles sao ignorados ou brigam com o Humanoid — por isso o voo
+-- funcionava em alguns jogos e em outros NAO ia p/ lugar
+-- nenhum, mesmo olhando p/ frente. O jeito moderno e o que os
+-- scripts de voo bons usam hoje e:
+--   LinearVelocity (num Attachment) = movimento,
+--   AlignOrientation = rotacao / inclinacao,
+--   + AssemblyLinearVelocity setado direto a cada tick =
+--   garantia (o personagem e do cliente, entao a velocidade
+--   que o cliente seta replica p/ o servidor).
+-- O BodyVelocity so entra como FALLBACK se a criacao do
+-- LinearVelocity falhar — nunca como primario.
+-- OUTROS MOTIVOS do bug da v3.6:
+--   1) o loop era no RenderStepped (renderizacao), nao no
+--      Heartbeat (fisica) — em jogo pesado / aba em segundo
+--      plano ele falhava e a fisica nao acompanhava;
+--   2) startFlyPhysics usava getRoot()/getHumanoid(), que
+--      ESPERAM o personagem — se o personagem nao estava
+--      pronto, travava e o voo nunca ligava de verdade;
+--   3) o Homem-Aranha, se ligado junto, setava o CFrame do
+--      personagem a cada frame e brigava com o voo — agora o
+--      loop do Homem-Aranha pausa enquanto o voo esta ligado.
+-- DIRECAO (igual a v3.1, mantida): voa NA DIRECAO QUE A CAMERA
+-- OLHA. Joystick p/ frente = voa p/ onde tu ta olhando: olhando
+-- p/ baixo, DESCE; olhando p/ cima, SOBE; olhando p/ frente,
+-- vai reto. Joystick p/ os lados = voa p/ os lados (relativo a
+-- camera). Pular da um empurrao extra p/ cima, Ctrl (PC) desce.
+-- Sem joystick, paira parado. Aceleracao suave (lerp) +
+-- inclinacao p/ frente + balanco leve (v3.4), p/ nao ficar duro.
+-- PlatformStand + estado Physics + AutoRotate desligado sao
+-- reafirmados TODO TICK, e as pecas sao recriadas se sumirem
+-- (respawn). Desligar destroi tudo e volta a andar normal.
 local function createFlyParts(root)
-	local bv = root:FindFirstChild("NJGP_FlyVelocity")
-	if not bv then
-		bv = Instance.new("BodyVelocity")
-		bv.Name = "NJGP_FlyVelocity"
-		bv.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
-		bv.Velocity = Vector3.new(0, 0, 0)
-		bv.Parent = root
+	-- limpa pecas LEGADAS da v3.6 (BodyVelocity/BodyGyro), se
+	-- sobrou alguma de uma execucao anterior no personagem
+	local legacyVel = root:FindFirstChild("NJGP_FlyVelocity")
+	if legacyVel and not legacyVel:IsA("LinearVelocity") then
+		pcall(function() legacyVel:Destroy() end)
 	end
-	local bg = root:FindFirstChild("NJGP_FlyGyro")
-	if not bg then
-		bg = Instance.new("BodyGyro")
-		bg.Name = "NJGP_FlyGyro"
-		bg.MaxTorque = Vector3.new(math.huge, math.huge, math.huge)
-		bg.Parent = root
+	local legacyGyro = root:FindFirstChild("NJGP_FlyGyro")
+	if legacyGyro then pcall(function() legacyGyro:Destroy() end) end
+	-- Attachment (o LinearVelocity e o AlignOrientation precisam dele)
+	local att = root:FindFirstChild("NJGP_FlyAttachment")
+	if not att then
+		att = Instance.new("Attachment")
+		att.Name = "NJGP_FlyAttachment"
+		att.Parent = root
 	end
-	return bv, bg
+	-- PRIMARIO: LinearVelocity (moderno, nao deprecated)
+	local lv = root:FindFirstChild("NJGP_FlyVelocity")
+	local bvFallback = nil
+	if not lv or not lv:IsA("LinearVelocity") then
+		if lv then pcall(function() lv:Destroy() end) end
+		local ok, made = pcall(function()
+			local n = Instance.new("LinearVelocity")
+			n.Name = "NJGP_FlyVelocity"
+			n.Attachment0 = att
+			pcall(function() n.RelativeTo = Enum.ActuatorRelativeTo.World end)
+			n.MaxForce = math.huge
+			n.VectorVelocity = Vector3.new(0, 0, 0)
+			n.Parent = root
+			return n
+		end)
+		if ok and made then
+			lv = made
+		else
+			-- FALLBACK: so se o LinearVelocity nao puder ser criado
+			lv = nil
+			bvFallback = root:FindFirstChild("NJGP_FlyVelocityFallback")
+			if not bvFallback then
+				pcall(function()
+					bvFallback = Instance.new("BodyVelocity")
+					bvFallback.Name = "NJGP_FlyVelocityFallback"
+					bvFallback.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
+					bvFallback.Velocity = Vector3.new(0, 0, 0)
+					bvFallback.Parent = root
+				end)
+			end
+		end
+	end
+	-- ROTACAO: AlignOrientation (moderno, substitui o BodyGyro)
+	local ao = root:FindFirstChild("NJGP_FlyAlign")
+	if not ao or not ao:IsA("AlignOrientation") then
+		if ao then pcall(function() ao:Destroy() end) end
+		pcall(function()
+			ao = Instance.new("AlignOrientation")
+			ao.Name = "NJGP_FlyAlign"
+			ao.Attachment0 = att
+			ao.MaxTorque = math.huge
+			pcall(function() ao.Responsiveness = 200 end)
+			pcall(function() ao.Mode = Enum.OrientationAlignmentMode.OneAttachment end)
+			ao.Parent = root
+		end)
+	end
+	return lv, ao, att, bvFallback
+end
+local function destroyFlyParts(root)
+	if not root then return end
+	for _, name in ipairs({"NJGP_FlyVelocity", "NJGP_FlyAlign", "NJGP_FlyAttachment", "NJGP_FlyVelocityFallback", "NJGP_FlyGyro"}) do
+		local inst = root:FindFirstChild(name)
+		if inst then pcall(function() inst:Destroy() end) end
+	end
 end
 local function startFlyPhysics()
+	-- NAO espera o personagem (getRoot/getHumanoid travavam aqui
+	-- na v3.6): se nao tem personagem agora, volta false e o
+	-- handler de respawn tenta de novo quando ele nascer.
+	local root = getCharacterNow() and getCharacterNow():FindFirstChild("HumanoidRootPart") or nil
+	local hum = getHumanoidNow()
+	if not root or not hum then return false end
 	safe(function()
-		local root = getRoot()
-		local hum = getHumanoid()
 		hum.PlatformStand = true
+		pcall(function() hum.AutoRotate = false end)
 		-- Humanoid em Physics: ele para de brigar com o voo
 		-- (gravidade / andar). Guardado: no mock nao existe.
 		if Enum.HumanoidStateType then
@@ -837,7 +924,9 @@ local function startFlyPhysics()
 	local curVel = Vector3.new(0, 0, 0)
 	local tiltPitch, tiltRoll = 0, 0
 	local t = 0
-	flyConn = RunService.RenderStepped:Connect(function(dt)
+	-- Heartbeat (fisica), nao RenderStepped (renderizacao): a
+	-- fisica acompanha mesmo em jogo pesado.
+	flyConn = RunService.Heartbeat:Connect(function(dt)
 		if not state.fly then return end
 		t = t + dt
 		local char = getCharacterNow()
@@ -847,10 +936,17 @@ local function startFlyPhysics()
 		local cam = workspace.CurrentCamera
 		if not cam then return end
 		local hum2 = char:FindFirstChildOfClass("Humanoid")
-		-- reafirma todo tick: o Humanoid reseta PlatformStand sozinho
-		if hum2 then hum2.PlatformStand = true end
-		-- recria as pecas se sumiram (respawn / destruidas)
-		local b, g = createFlyParts(r2)
+		-- reafirma todo tick: o Humanoid / o jogo resetam
+		-- PlatformStand e o estado sozinhos
+		if hum2 then
+			hum2.PlatformStand = true
+			pcall(function() hum2.AutoRotate = false end)
+			if Enum.HumanoidStateType then
+				pcall(function() hum2:ChangeState(Enum.HumanoidStateType.Physics) end)
+			end
+		end
+		-- recria as pecas se sumiram (respawn / destruidas / jogo limpou)
+		local lv, ao, _att, bvFallback = createFlyParts(r2)
 		local camLook = cam.CFrame.LookVector
 		local camRight = cam.CFrame.RightVector
 		-- joystick: MoveDirection ja vem no espaco do mundo e ja e
@@ -902,17 +998,24 @@ local function startFlyPhysics()
 		end
 		-- aceleracao / desaceleracao suave (lerp)
 		curVel = curVel:Lerp(target, math.clamp(dt * 8, 0, 1))
-		if b then b.Velocity = curVel end
+		-- 3 camadas p/ o movimento acontecer em QUALQUER jogo:
+		-- 1) LinearVelocity (moderno) 2) AssemblyLinearVelocity
+		-- direto (garantia: o personagem e do cliente) 3) o
+		-- BodyVelocity fallback, se ele existir.
+		if lv then pcall(function() lv.VectorVelocity = curVel end) end
+		pcall(function() r2.AssemblyLinearVelocity = curVel end)
+		if bvFallback then pcall(function() bvFallback.Velocity = curVel end) end
 		-- ANIMAÇÃO DO VOO (v3.4): inclinação suave p/ frente +
 		-- rolagem p/ o lado + balanço leve. O tilt é suavizado
 		-- (lerp) p/ a animação não ficar dura / travada.
 		tiltPitch = tiltPitch + ((-14 * fwdAmt) - tiltPitch) * math.clamp(dt * 6, 0, 1)
 		tiltRoll = tiltRoll + ((10 * strafeAmt) - tiltRoll) * math.clamp(dt * 6, 0, 1)
-		if g then
+		if ao then
 			local tilt = CFrame.Angles(math.rad(tiltPitch + math.sin(t * 2) * 2), 0, math.rad(tiltRoll))
-			g.CFrame = cam.CFrame * tilt
+			pcall(function() ao.CFrame = cam.CFrame * tilt end)
 		end
 	end)
+	return true
 end
 local function stopFlyPhysics()
 	if flyConn then flyConn:Disconnect() flyConn = nil end
@@ -922,15 +1025,14 @@ local function stopFlyPhysics()
 	local hum = char:FindFirstChildOfClass("Humanoid")
 	if hum then
 		hum.PlatformStand = false
+		pcall(function() hum.AutoRotate = true end)
 		if Enum.HumanoidStateType then
 			safe(function() hum:ChangeState(Enum.HumanoidStateType.GettingUp) end)
 		end
 	end
 	if root then
-		local bv = root:FindFirstChild("NJGP_FlyVelocity")
-		if bv then bv:Destroy() end
-		local bg = root:FindFirstChild("NJGP_FlyGyro")
-		if bg then bg:Destroy() end
+		pcall(function() root.AssemblyLinearVelocity = Vector3.new(0, 0, 0) end)
+		destroyFlyParts(root)
 	end
 end
 local function toggleFly()
@@ -1146,6 +1248,11 @@ local function toggleSpider()
 		if spiderConn then spiderConn:Disconnect() end
 		spiderConn = RunService.RenderStepped:Connect(function(dt)
 			if not state.spider then return end
+			-- v3.7: o voo tem prioridade — se o voo esta ligado, o
+			-- Homem-Aranha pausa (senao ele setava o CFrame a cada
+			-- frame e brigava com o voo). Quando o voo desliga,
+			-- o Homem-Aranha volta sozinho, se ainda estiver ligado.
+			if state.fly then return end
 			safe(function()
 				local char = getCharacterNow()
 				if not char then return end
@@ -1905,7 +2012,7 @@ end)
 -- 1) tela de carregamento ~2.5s (bolinhas + barra + @0neajx)
 -- 2) some o loading, aparece o toast "NJ GP entrou" e toca um sininho (dindon)
 -- 3) abre o painel
-print("[NJ GP] v3.6 carregado.")
+print("[NJ GP] v3.7 carregado.")
 local loadDots = {"Carregando.", "Carregando..", "Carregando..."}
 for i = 1, 25 do
 	loadingLabel.Text = loadDots[(i % 3) + 1]

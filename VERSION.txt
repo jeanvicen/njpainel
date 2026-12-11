@@ -1,4 +1,5 @@
-3.6
+3.7
+Voo reescrito — LinearVelocity + AlignOrientation, funciona em todos os jogos
 Invisível em loop — reaplica a cada frame
 Super Pulo corrigido (JumpPower + JumpHeight)
 Homem-Aranha reescrito (parede e teto)

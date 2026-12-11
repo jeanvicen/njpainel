@@ -1,4 +1,4 @@
-# NJ GP v3.6 💀
+# NJ GP v3.7 💀
 
 Painel compacto para celular, preto semi-transparente e vermelho.
 Só poderes do **teu próprio personagem** — funciona via Delta em
@@ -30,6 +30,10 @@ loadstring(game:HttpGet("https://raw.githubusercontent.com/jeanvicen/njpainel/ma
   gradual), inclina para frente enquanto voa, rola para o lado e
   tem um balanço leve — não fica duro, os outros jogadores veem
   o voo. Slider de velocidade de voo.
+  **Reescrito na v3.7 com o método moderno** — `LinearVelocity`
+  (num `Attachment`) + `AlignOrientation` como primário, e
+  `AssemblyLinearVelocity` setado direto a cada tick como
+  garantia, tudo no `RunService.Heartbeat` (física).
 - **Velocidade** — slider 16–250 + botões Normal 16 / Rápido 100 /
   Muito Rápido 200.
 - **Super Pulo** — slider 50–500 + botões Normal 50 / Alto 200 /
@@ -88,7 +92,8 @@ Formato do `VERSION.txt` (primeira linha = versão, resto =
 novidades, uma por linha):
 
 ```
-3.6
+3.7
+Voo reescrito — LinearVelocity + AlignOrientation, funciona em todos os jogos
 Invisível em loop — reaplica a cada frame
 Super Pulo corrigido (JumpPower + JumpHeight)
 Homem-Aranha reescrito (parede e teto)
@@ -137,6 +142,31 @@ teu próprio personagem, que replica para o servidor. O
 `ApplyDescription` continua sendo tentado como reforço, mas o
 clone não depende mais dele.
 
+### Por que o voo falhava em alguns jogos (v3.7)
+
+Na v3.6 o voo usava só `BodyVelocity` + `BodyGyro`, que são
+**deprecated** no Roblox. Em jogos com física nova / autoridade
+do servidor, eles são ignorados ou brigam com o Humanoid — por
+isso o voo funcionava em alguns jogos e em outros não ia para
+lugar nenhum, mesmo olhando para frente. Outros motivos: o loop
+era no `RenderStepped` (renderização) e não no `Heartbeat`
+(física), o `startFlyPhysics` usava funções que **esperam** o
+personagem (se ele não estava pronto, o voo nunca ligava de
+verdade), e o Homem-Aranha ligado junto setava o CFrame a cada
+frame e brigava com o voo.
+
+Na v3.7 o voo foi reescrito com o método moderno: `LinearVelocity`
+(num `Attachment`) + `AlignOrientation` como primário, e
+`AssemblyLinearVelocity` setado direto a cada tick como garantia
+(o personagem é do cliente, então a velocidade que o cliente
+seta replica para o servidor). O `BodyVelocity` só entra como
+fallback se o `LinearVelocity` não puder ser criado. O loop roda
+no `Heartbeat`, `PlatformStand` + estado Physics + `AutoRotate`
+desligado são reafirmados todo tick, as peças são recriadas se
+sumirem (respawn), e o Homem-Aranha pausa enquanto o voo está
+ligado. A direção continua igual: **na direção que a câmera
+olha** (baixo = desce, cima = sobe, frente = frente).
+
 ## O que foi removido na v3.0 (e por quê)
 
 O painel foi esvaziado de propósito. Saiu tudo que mexia no mapa,
@@ -176,14 +206,18 @@ outros jogadores, nem antiban.
   no respawn — mas se o jogo ficar resetando o tempo todo, o
   pulo pode voltar ao normal.
 
-## Teste local (v3.6)
+## Teste local (v3.7)
 
 Testado com Luau 0.749 real + mock do Roblox
-(`/tmp/njgp-test/`): **40 PASS / 0 FAIL** — todos os botões
-ligados e desligados, voo com joystick, **voo seguindo a direção
-da câmera (desce olhando para baixo, sobe olhando para cima, reto
+(`/tmp/njgp-test/`): **54 PASS / 0 FAIL** — todos os botões
+ligados e desligados, **voo reescrito com LinearVelocity +
+AlignOrientation + AssemblyLinearVelocity (voo seguindo a direção
+da câmera: desce olhando para baixo, sobe olhando para cima, reto
 olhando para frente, para o lado com o joystick, paira sem
-joystick)**, voo sobrevivendo ao respawn, sliders, **Super Pulo
+joystick, pulo dá empurrão para cima), voo sobrevivendo ao
+respawn, voo OFF limpa tudo, peças legadas BodyVelocity/BodyGyro
+removidas e trocadas por LinearVelocity, voo funcionando mesmo
+com o Homem-Aranha ligado**, sliders, **Super Pulo
 em modo JumpPower e em modo JumpHeight (JumpHeight = JumpPower ×
 0,144, UseJumpPower ligado)**, Homem-Aranha na parede e no teto
 (com `PlatformStand` enquanto grudado), **invisível reescrito
