@@ -1,6 +1,6 @@
 -- ============================================================
---  NJ GP v2.1  |  Painel de testes para os TEUS jogos
---  Mobile-first: pequeno, preto semi-transparente, roxo.
+--  NJ GP v2.2  |  Painel de testes para os TEUS jogos
+--  Mobile-first: pequeno, preto semi-transparente, vermelho.
 --  Feito para Roblox Studio / servidor privado dos teus jogos.
 --  Uso: testar, debugar e apresentar os teus jogos.
 --  NAO e um cheat universal, NAO tem antiban, NAO e para
@@ -16,13 +16,14 @@
 --  1. Entra no teu jogo, num servidor privado so teu
 --  2. Abre o Delta, cola o loadstring e aperta Execute
 --  3. Aparece "NJ GP entrou", toca um som, o painel abre
---  4. "-" esconde e mostra um botaozinho redondo "💀" no lado
+--  4. "-" esconde e mostra um botaozinho redondo "💀" perto do botao de pular
 --  5. RightShift (PC) tambem abre / fecha
 -- ============================================================
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
+local PathfindingService = game:GetService("PathfindingService")
 
 local LocalPlayer = Players.LocalPlayer
 local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
@@ -32,10 +33,10 @@ local mouse = LocalPlayer:GetMouse()
 local C = {
 	bg = Color3.fromRGB(8, 8, 10),          -- pretinho
 	bg2 = Color3.fromRGB(16, 16, 20),
-	btn = Color3.fromRGB(32, 32, 42),
-	btnOn = Color3.fromRGB(147, 102, 255), -- roxo
+	btn = Color3.fromRGB(30, 30, 30),
+	btnOn = Color3.fromRGB(229, 9, 20), -- vermelho (#E50914)
 	text = Color3.fromRGB(255, 255, 255),
-	muted = Color3.fromRGB(170, 170, 190),
+	muted = Color3.fromRGB(170, 170, 170),
 	danger = Color3.fromRGB(255, 70, 70),
 }
 local BG_TRANS = 0.25 -- pretinho meio transparente
@@ -210,7 +211,7 @@ local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -80, 1, 0)
 title.Position = UDim2.new(0, 10, 0, 0)
 title.BackgroundTransparency = 1
-title.Text = "💀 NJ GP  v2.1"
+title.Text = "💀 NJ GP  v2.2"
 title.Font = Enum.Font.GothamBold
 title.TextSize = 13
 title.TextColor3 = C.text
@@ -236,18 +237,20 @@ local minimizeBtn = topBtn("–", -64, C.btn)
 -- ---------- BOTAO FLUTUANTE REDONDO (quando minimizado) ----------
 local floatBtn = Instance.new("TextButton")
 floatBtn.Name = "FloatBtn"
-floatBtn.Size = UDim2.new(0, 44, 0, 44)
-floatBtn.Position = UDim2.new(1, -54, 0.5, -22)
+floatBtn.Size = UDim2.new(0, 48, 0, 48)
+-- canto inferior direito, logo ACIMA do botao de pular (que fica
+-- embaixo, na direita): nao cobre o pular nem o joystick (esquerda).
+floatBtn.Position = UDim2.new(1, -118, 1, -228)
 floatBtn.BackgroundColor3 = C.bg
 floatBtn.BackgroundTransparency = BG_TRANS
 floatBtn.Text = "💀"
 floatBtn.Font = Enum.Font.GothamBold
-floatBtn.TextSize = 20
+floatBtn.TextSize = 26
 floatBtn.TextColor3 = C.text
 floatBtn.Visible = false
 floatBtn.Parent = screenGui
-corner(floatBtn, 22)
-stroke(floatBtn, C.btnOn, 1.5)
+corner(floatBtn, 24)
+stroke(floatBtn, C.btnOn, 2.5)
 
 -- ---------- SIDEBAR (rolavel) + CONTEUDO ----------
 local body = Instance.new("Frame")
@@ -331,7 +334,7 @@ local function showTab(name)
 	end
 end
 
-local tabNames = {"Início", "Personagem", "Target", "Animações", "Emphasis", "Mais", "Sobre"}
+local tabNames = {"Início", "Personagem", "Alvo", "Animações", "Ênfase", "Mais", "Sobre"}
 for _, n in ipairs(tabNames) do makeTab(n) makeTabButton(n) end
 for _, n in ipairs(tabNames) do
 	tabButtons[n].MouseButton1Click:Connect(function() showTab(n) end)
@@ -687,10 +690,22 @@ end
 -- garantido em todo jogo.
 local function setBodyScale(scale)
 	state.bodyScale = math.clamp(scale, 0.5, 3)
+	local s = state.bodyScale
+	-- 1) ScaleTo: metodo OFICIAL do Roblox p/ escalar o personagem
+	-- inteiro (Model:ScaleTo). Funciona R6 E R15, e e o mais
+	-- confiavel — era o que faltava na v2.1 (so BodyScale nao
+	-- segura em R6 e em jogo que recria o personagem).
 	safe(function()
-		local hum = getHumanoid()
+		local char = getCharacterNow()
+		if char then pcall(function() char:ScaleTo(s) end) end
+	end)
+	-- 2) BodyScale + HumanoidDescription (R15): os NumberValues
+	-- BodyHeightScale etc. replicam p/ o servidor e os outros
+	-- jogadores veem o tamanho mudar.
+	safe(function()
+		local hum = getHumanoidNow()
+		if not hum then return end
 		if hum.RigType ~= Enum.HumanoidRigType.R15 then return end
-		local s = state.bodyScale
 		for _, name in ipairs({"BodyHeightScale", "BodyWidthScale", "BodyDepthScale", "HeadScale"}) do
 			local v = hum:FindFirstChild(name)
 			if v then v.Value = s end
@@ -1280,78 +1295,133 @@ local function toggleRobot()
 	return true
 end
 
--- ---------- PILOTO AUTOMATICO / MODO IA (simples, so nos teus jogos) ----------
--- O personagem anda sozinho: segue o jogador mais proximo (ate 30
--- studs) e, sem ninguem por perto, vagueia pelo mapa. Raycast na
--- frente: se tem parede, vira (nao fica preso). Anda no chao com
--- Humanoid:MoveTo, sem voar. Desligou, tu controla normal.
+-- ---------- PILOTO AUTOMATICO / MODO IA (so nos teus jogos) ----------
+-- Anda sozinho com PathfindingService: calcula um caminho ate o
+-- jogador mais perto (desvia de paredes sozinho, sem ficar preso)
+-- e anda waypoint por waypoint. Sem ninguem por perto, vagueia
+-- pelo mapa. Se o pathfinding falhar, cai p/ Humanoid:MoveTo
+-- direto. Desligou, o loop morre na hora e tu controla normal.
+-- POR QUE A v2.1 NAO FUNCIONAVA: o MoveTo era chamado todo frame
+-- (o Humanoid reiniciava o caminho sem parar), o alvo a menos de
+-- 4 studs fazia ele vaguear p/ longe, e alvo a mais de 30 studs
+-- era ignorado — ele vagueava em vez de ir ate o amigo.
 -- LIMITE: isso NAO e um auto-farm de Blox Fruits nem joga nenhum
 -- jogo por ti — e so seguir/vaguear. Nenhum script generico sabe
 -- jogar um jogo especifico.
+local autopilotToken = 0
+local function autopilotComputePath(fromPos, goalPos)
+	local ok, path = pcall(function()
+		return PathfindingService:CreatePath({
+			AgentRadius = 2, AgentHeight = 5,
+			AgentCanJump = true, AgentCanClimb = false,
+		})
+	end)
+	if not ok or not path then return nil end
+	local ok2 = pcall(function() path:ComputeAsync(fromPos, goalPos) end)
+	if not ok2 then return nil end
+	if path.Status ~= Enum.PathStatus.Success then return nil end
+	local ok3, wps = pcall(function() return path:GetWaypoints() end)
+	if not ok3 or not wps or #wps == 0 then return nil end
+	return wps
+end
 local function toggleAutopilot()
 	state.autopilot = not state.autopilot
 	if state.autopilot then
-		autoDir = nil
-		autoDirTime = 0
-		autoLastPos = nil
-		autoStuckTime = 0
-		if autopilotConn then autopilotConn:Disconnect() end
-		autopilotConn = RunService.Heartbeat:Connect(function(dt)
-			if not state.autopilot then return end
-			safe(function()
-				local hum = getHumanoid()
-				local root = getRoot()
-				-- 1) tem jogador perto? Segue ele (ate 30 studs, para a 4)
-				local target = findNearestPlayer()
-				if target then
-					local tRoot = target.Character:FindFirstChild("HumanoidRootPart")
-					if tRoot then
-						local d = (tRoot.Position - root.Position).Magnitude
-						if d <= 30 and d > 4 then
-							hum:MoveTo(tRoot.Position)
-							autoDir = nil
-							return
+		autopilotToken = autopilotToken + 1
+		local myToken = autopilotToken
+		task.spawn(function()
+			local autoTarget = nil
+			local autoTargetTime = -10
+			local clock = 0 -- tempo acumulado (funciona no Roblox e no mock)
+			local wanderGoal = nil
+			local lastPos = nil
+			local stuckTime = 0
+			while state.autopilot and myToken == autopilotToken do
+				local hum = getHumanoidNow()
+				local char = getCharacterNow()
+				local root = char and char:FindFirstChild("HumanoidRootPart")
+				if not hum or not root or hum.Health <= 0 then
+					task.wait(0.3)
+					clock = clock + 0.3
+				else
+					-- re-escolhe o alvo a cada 2s
+					if clock - autoTargetTime > 2 then
+						autoTarget = findNearestPlayer()
+						autoTargetTime = clock
+					end
+					local goal = nil
+					local stayPut = false -- ja esta perto do alvo: fica ali
+					if autoTarget and isAlive(autoTarget) then
+						local tRoot = autoTarget.Character:FindFirstChild("HumanoidRootPart")
+						if tRoot then
+							local d = (tRoot.Position - root.Position).Magnitude
+							if d > 4 then
+								goal = tRoot.Position
+							else
+								-- perto do amigo: NAO vagueia p/ longe,
+								-- fica parado esperando ele andar
+								stayPut = true
+							end
 						end
 					end
-				end
-				-- 2) senao, vagueia: escolhe uma direcao nova a cada 4s
-				-- ou quando fica preso (nao andou 0.5 stud em 2s)
-				autoDirTime = autoDirTime + dt
-				if autoLastPos then
-					if (root.Position - autoLastPos).Magnitude < 0.5 then
-						autoStuckTime = autoStuckTime + dt
-					else
-						autoStuckTime = 0
+					if stayPut then
+						task.wait(0.3)
+						clock = clock + 0.3
+					elseif not goal then
+						-- vagueia: ponto novo a cada 6s, quando chega,
+						-- ou quando fica travado
+						if not wanderGoal or (root.Position - wanderGoal).Magnitude < 3 or stuckTime > 2 then
+							local angle = math.random() * math.pi * 2
+							wanderGoal = root.Position + Vector3.new(math.cos(angle), 0, math.sin(angle)) * 15
+							stuckTime = 0
+						end
+						goal = wanderGoal
 					end
+					-- travado? (nao andou 0.3 stud em 2s)
+					if lastPos and (root.Position - lastPos).Magnitude < 0.3 then
+						stuckTime = stuckTime + 0.15
+					else
+						stuckTime = 0
+					end
+					lastPos = root.Position
+					-- anda pelo caminho calculado
+					local wps = autopilotComputePath(root.Position, goal)
+					if wps then
+						for _, wp in ipairs(wps) do
+							if not state.autopilot or myToken ~= autopilotToken then break end
+							hum:MoveTo(wp.Position)
+							if wp.Action == Enum.PathWaypointAction.Jump then hum.Jump = true end
+							local waited = 0
+							while state.autopilot and myToken == autopilotToken and waited < 3 do
+								local r2 = getCharacterNow()
+								local root2 = r2 and r2:FindFirstChild("HumanoidRootPart")
+								if not root2 then break end
+								if (root2.Position - wp.Position).Magnitude < 2.5 then break end
+								task.wait(0.15)
+								waited = waited + 0.15
+								clock = clock + 0.15
+							end
+						end
+					else
+						-- pathfinding falhou: anda direto (fallback)
+						hum:MoveTo(goal)
+						task.wait(0.5)
+						clock = clock + 0.5
+					end
+					task.wait(0.1)
+					clock = clock + 0.1
 				end
-				autoLastPos = root.Position
-				if not autoDir or autoDirTime > 4 or autoStuckTime > 2 then
-					local angle = math.random() * math.pi * 2
-					autoDir = Vector3.new(math.cos(angle), 0, math.sin(angle))
-					autoDirTime = 0
-					autoStuckTime = 0
-				end
-				-- 3) parede na frente? Vira 90 graus (nao fica preso)
-				local params = RaycastParams.new()
-				params.FilterDescendantsInstances = {LocalPlayer.Character}
-				params.FilterType = Enum.RaycastFilterType.Exclude
-				local hit = workspace:Raycast(root.Position, autoDir * 3, params)
-				if hit then
-					autoDir = Vector3.new(-autoDir.Z, 0, autoDir.X)
-					autoDirTime = 0
-				end
-				hum:MoveTo(root.Position + autoDir * 10)
-			end)
+			end
 		end)
 	else
-		if autopilotConn then autopilotConn:Disconnect() autopilotConn = nil end
-		autoDir = nil
+		-- desliga: mata o loop (token) e para o personagem onde esta
+		autopilotToken = autopilotToken + 1
 		safe(function()
 			local hum = getHumanoidNow()
 			local char = getCharacterNow()
 			if hum and char then
 				local root = char:FindFirstChild("HumanoidRootPart")
-				if root then hum:MoveTo(root.Position) end -- para onde esta
+				if root then hum:MoveTo(root.Position) end
 			end
 		end)
 	end
@@ -1416,19 +1486,19 @@ end
 -- com o id do Cheer, Laugh com o id do Dance, etc.). As variantes
 -- "Dance (alt)" sao as outras animacoes de danca do mesmo script.
 local EMOTES = {
-	{"Wave", "wave", "rbxassetid://507770239"},
-	{"Dance", "dance", "rbxassetid://507771019"},
-	{"Dance 2", "dance2", "rbxassetid://507776043"},
-	{"Dance 3", "dance3", "rbxassetid://507777268"},
-	{"Cheer", "cheer", "rbxassetid://507770677"},
-	{"Laugh", "laugh", "rbxassetid://507770818"},
-	{"Point", "point", "rbxassetid://507770453"},
-	{"Dance (alt 1)", "dance", "rbxassetid://507771955"},
-	{"Dance (alt 2)", "dance", "rbxassetid://507772104"},
-	{"Dance2 (alt 1)", "dance2", "rbxassetid://507776720"},
-	{"Dance2 (alt 2)", "dance2", "rbxassetid://507776879"},
-	{"Dance3 (alt 1)", "dance3", "rbxassetid://507777451"},
-	{"Dance3 (alt 2)", "dance3", "rbxassetid://507777623"},
+	{"Acenar", "wave", "rbxassetid://507770239"},
+	{"Dançar", "dance", "rbxassetid://507771019"},
+	{"Dançar 2", "dance2", "rbxassetid://507776043"},
+	{"Dançar 3", "dance3", "rbxassetid://507777268"},
+	{"Comemorar", "cheer", "rbxassetid://507770677"},
+	{"Rir", "laugh", "rbxassetid://507770818"},
+	{"Apontar", "point", "rbxassetid://507770453"},
+	{"Dançar (alt 1)", "dance", "rbxassetid://507771955"},
+	{"Dançar (alt 2)", "dance", "rbxassetid://507772104"},
+	{"Dançar 2 (alt 1)", "dance2", "rbxassetid://507776720"},
+	{"Dançar 2 (alt 2)", "dance2", "rbxassetid://507776879"},
+	{"Dançar 3 (alt 1)", "dance3", "rbxassetid://507777451"},
+	{"Dançar 3 (alt 2)", "dance3", "rbxassetid://507777623"},
 }
 
 -- ---------- AUTO PIANO ----------
@@ -1507,20 +1577,20 @@ do
 	local tab = tabs["Início"]
 	addLabel(tab, "Olá, " .. LocalPlayer.DisplayName .. "!")
 	addSub(tab, "Jogadores online: " .. #Players:GetPlayers() .. "  •  " .. os.date("%d/%m/%Y"))
-	addToggle(tab, "Fly", function() return state.fly end, toggleFly)
-	addToggle(tab, "NoClip", function() return state.noclip end, toggleNoClip)
-	addToggle(tab, "Invisible", function() return state.invisible end, toggleInvisible)
+	addToggle(tab, "Voar", function() return state.fly end, toggleFly)
+	addToggle(tab, "Atravessar Paredes", function() return state.noclip end, toggleNoClip)
+	addToggle(tab, "Invisível", function() return state.invisible end, toggleInvisible)
 	addToggle(tab, "ESP", function() return state.esp end, toggleESP)
-	addToggle(tab, "CtrlClickTP", function() return state.ctrlClickTP end, toggleCtrlClickTP)
+	addToggle(tab, "Ctrl+Clique p/ Teleportar", function() return state.ctrlClickTP end, toggleCtrlClickTP)
 	addToggle(tab, "Selfie", function() return state.selfie end, toggleSelfie)
-	local b = addButton(tab, "Teleport: Spawn")
+	local b = addButton(tab, "Teleportar: Spawn")
 	b.MouseButton1Click:Connect(function()
 		safe(function()
 			local spawn = workspace:FindFirstChildOfClass("SpawnLocation")
 			if spawn then teleportTo(spawn.Position) else teleportTo(Vector3.new(0, 10, 0)) end
 		end)
 	end)
-	local b2 = addButton(tab, "Reset Personagem")
+	local b2 = addButton(tab, "Resetar Personagem")
 	b2.MouseButton1Click:Connect(function() resetCharacter() end)
 	local b3 = addButton(tab, "Flashback: Salvar posição")
 	b3.MouseButton1Click:Connect(function()
@@ -1535,9 +1605,9 @@ end
 -- PERSONAGEM
 do
 	local tab = tabs["Personagem"]
-	addSlider(tab, "Walk Speed", 16, 200, 16, setWalkSpeed)
-	addSlider(tab, "Jump Power", 50, 500, 50, setJumpPower)
-	addSlider(tab, "Fly Speed", 10, 150, 50, function(v) state.flySpeed = v end)
+	addSlider(tab, "Velocidade", 16, 200, 16, setWalkSpeed)
+	addSlider(tab, "Força do Pulo", 50, 500, 50, setJumpPower)
+	addSlider(tab, "Velocidade de Voo", 10, 150, 50, function(v) state.flySpeed = v end)
 	addToggle(tab, "Homem-Aranha (parede)", function() return state.wallClimb end, toggleWallClimb)
 	addToggle(tab, "Magnet (puxar coisas)", function() return state.magnet end, toggleMagnet)
 	addToggle(tab, "Furacão", function() return state.hurricane end, toggleHurricane)
@@ -1545,13 +1615,13 @@ do
 	addToggle(tab, "Robô Gigante", function() return state.robot end, toggleRobot)
 	addToggle(tab, "Modo IA / Piloto Automático", function() return state.autopilot end, toggleAutopilot)
 	addSub(tab, "Piloto automático: segue o jogador mais perto ou vagueia sozinho, desvia de parede. Sem voar. Não é auto-farm de nenhum jogo.")
-	local b = addButton(tab, "Resetar Speed / Jump")
+	local b = addButton(tab, "Resetar Velocidade / Pulo")
 	b.MouseButton1Click:Connect(function() setWalkSpeed(16) setJumpPower(50) end)
 end
 
 -- TARGET
 do
-	local tab = tabs["Target"]
+	local tab = tabs["Alvo"]
 	addLabel(tab, "Jogador selecionado:")
 	local selLabel = addSub(tab, "Selecionado: nenhum")
 	local tpBtn = addButton(tab, "Teleport p/ selecionado")
@@ -1561,7 +1631,7 @@ do
 			tpBtn.Text = "Não consegui (alvo sem personagem)" task.wait(1.5) tpBtn.Text = "Teleport p/ selecionado"
 		end
 	end)
-	local specBtn, specRefresh = addToggle(tab, "Spectate", function() return state.spectate end, function()
+	local specBtn, specRefresh = addToggle(tab, "Espectar", function() return state.spectate end, function()
 		if not selectedTarget then return end
 		setSpectate(not state.spectate, selectedTarget)
 	end)
@@ -1684,8 +1754,8 @@ end
 -- ANIMACOES
 do
 	local tab = tabs["Animações"]
-	addToggle(tab, "Spin", function() return state.spin end, toggleSpin)
-	addSlider(tab, "Anim Speed", 1, 5, 1, function(v)
+	addToggle(tab, "Girar", function() return state.spin end, toggleSpin)
+	addSlider(tab, "Velocidade da Animação", 1, 5, 1, function(v)
 		state.animSpeed = v
 		safe(function()
 			for _, t in ipairs(getHumanoid():GetPlayingAnimationTracks()) do
@@ -1754,17 +1824,17 @@ do
 		local mb = addButton(tab, "▶ " .. melodyName)
 		mb.MouseButton1Click:Connect(function() playMelody(melodyName) end)
 	end
-	local ap = addButton(tab, "Auto Play: C-E-G-C 🎹")
+	local ap = addButton(tab, "Tocar Sozinho: Parabéns 🎹")
 	ap.MouseButton1Click:Connect(function() autoPlayPiano() end)
 end
 
 -- EMPHASIS
 do
-	local tab = tabs["Emphasis"]
-	addLabel(tab, "Tamanho (R15) — todo mundo vê:")
-	local scaleLabel = addSub(tab, "Escala atual: 1.00x")
+	local tab = tabs["Ênfase"]
+	addLabel(tab, "Tamanho — todo mundo vê:")
+	local scaleLabel = addSub(tab, "Tamanho atual: 1.00x")
 	local function refreshScale()
-		scaleLabel.Text = string.format("Escala atual: %.2fx", state.bodyScale)
+		scaleLabel.Text = string.format("Tamanho atual: %.2fx", state.bodyScale)
 	end
 	-- Slider 0.5x a 3.0x: muda BodyScale do teu personagem, que replica
 	-- p/ o servidor — os outros jogadores veem o tamanho mudar.
@@ -1785,12 +1855,12 @@ do
 	giant.MouseButton1Click:Connect(function()
 		setBodyScale(3) if sizeSliderSet then sizeSliderSet(3) end refreshScale()
 	end)
-	local g = addButton(tab, "Grow (+)")
+	local g = addButton(tab, "Crescer (+)")
 	g.MouseButton1Click:Connect(function()
 		setBodyScale(state.bodyScale + 0.25)
 		if sizeSliderSet then sizeSliderSet(state.bodyScale) end refreshScale()
 	end)
-	local s = addButton(tab, "Shrink (−)")
+	local s = addButton(tab, "Encolher (−)")
 	s.MouseButton1Click:Connect(function()
 		setBodyScale(state.bodyScale - 0.25)
 		if sizeSliderSet then sizeSliderSet(state.bodyScale) end refreshScale()
@@ -1800,13 +1870,13 @@ do
 		setBodyScale(1)
 		if sizeSliderSet then sizeSliderSet(1) end refreshScale()
 	end)
-	addSub(tab, "R6 não tem BodyScale — nessas contas o botão não faz nada e não dá erro.")
+	addSub(tab, "Usa o ScaleTo oficial do Roblox (R6 e R15). Se o jogo resetar o tamanho no servidor, nenhum painel segura.")
 end
 
 -- MAIS
 do
 	local tab = tabs["Mais"]
-	addLabel(tab, "Teleports rápidos:")
+	addLabel(tab, "Teletransportes rápidos:")
 	local checkpoints = {
 		{"Spawn", Vector3.new(0, 10, 0)},
 		{"Ponto 1", Vector3.new(50, 10, 0)},
@@ -1814,10 +1884,10 @@ do
 		{"Ponto 3", Vector3.new(0, 10, 50)},
 	}
 	for _, cp in ipairs(checkpoints) do
-		local b = addButton(tab, "Teleport: " .. cp[1])
+		local b = addButton(tab, "Teleportar: " .. cp[1])
 		b.MouseButton1Click:Connect(function() teleportTo(cp[2]) end)
 	end
-	addSlider(tab, "Gravity", 0, 300, 196, function(v)
+	addSlider(tab, "Gravidade", 0, 300, 196, function(v)
 		state.gravity = v
 		workspace.Gravity = v
 	end)
@@ -1827,7 +1897,7 @@ end
 -- SOBRE
 do
 	local tab = tabs["Sobre"]
-	addLabel(tab, "NJ GP v2.1 💀")
+	addLabel(tab, "NJ GP v2.2 💀")
 	addSub(tab, "Painel de testes p/ os teus jogos no Roblox Studio. Criado p/ o Jean. Use só nos teus jogos e em servidor privado. RightShift abre / fecha.")
 end
 
@@ -1892,7 +1962,7 @@ end)
 -- ---------- SEQUENCIA DE ENTRADA ----------
 toast.Visible = true
 playJoinSound()
-print("[NJ GP] v2.1 carregado.")
+print("[NJ GP] v2.2 carregado.")
 task.wait(1.5)
 toast.Visible = false
 showPanel()
