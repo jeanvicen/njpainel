@@ -1,16 +1,16 @@
-# NJ GP v2.2 — Painel de testes para os teus jogos (Roblox)
+# NJ GP v2.3 — Painel de testes para os teus jogos (Roblox)
 
 Painel compacto, **mobile-first**, inspirado no layout do ksx's Panel v4.0.4 do vídeo, mas feito do zero, em Luau, **só para testar os teus próprios jogos**.
 
 Não tem antiban, não tem bypass, não tem loadstring dentro do código, não é cheat universal.
 
-## Visual (v2.2: preto + vermelho, tudo em português)
+## Visual (v2.3: preto + vermelho, tudo em português)
 
 - **Pequenininho pra celular:** painel de 330×250, texto 12–13, botões de 30px — não cobre a tela do telefone.
 - **Pretinho meio transparente + vermelho:** fundo preto com transparência 0.25, detalhe **vermelho #E50914** (antes era roxo), cantos arredondados.
 - **Tudo em português:** todas as abas e botões em pt-BR (Voar, Invisível, Atravessar Paredes, Espectar, Alvo, Ênfase, Velocidade, Força do Pulo, Gravidade, Girar, etc.). Só os nomes dos serviços do Roblox e "ESP" continuam em inglês, porque são termos do próprio Roblox.
 - **Tudo rolável:** sidebar e todas as abas rolam — nada fica preso ou cortado.
-- **Entrada com notificação:** ao executar aparece um toast **"💀 NJ GP entrou"**, toca um sonzinho, espera ~1,5s e o painel abre.
+- **Tela de carregamento (v2.3):** ao executar aparece uma tela preta de tela cheia com caveira 💀 grande, título **"NJ GP"** em vermelho, **"@0neajx"** embaixo, barra de carregamento vermelha e "Carregando..." com bolinhas animadas (~2.5s). Depois a tela some, aparece o toast **"💀 NJ GP entrou"** e toca um **sinal alto de "ligou"** (stinger de terror + som interno do Roblox), e o painel abre.
 - **Minimizar:** o "–" esconde o painel e mostra um **botão redondo "💀" (48×48, caveira grande, anel vermelho) no canto inferior direito, logo acima do botão de pular** — não cobre o pular nem o joystick. Toca nele e o painel volta; "–" de novo esconde. RightShift (PC) também abre/fecha.
 
 ## O que tem
@@ -35,25 +35,21 @@ Não tem antiban, não tem bypass, não tem loadstring dentro do código, não �
   - **Emotes (v2.1, IDs corrigidos):** o set grátis padrão do Roblox são só 7 emotes — Wave, Dance, Dance 2, Dance 3, Cheer, Laugh, Point — os IDs da v2.0 estavam errados (Dance estava com o ID do Cheer, Laugh com o ID do Dance etc.) e foram corrigidos com os valores do próprio script Animate do Roblox. Mais 6 variantes de dança do mesmo script. Toca via Humanoid:PlayEmote (que os outros jogadores veem) e, se falhar, toca a animação local. Botão **Parar emote**.
   - **Auto Piano (v2.1):** teclado completo com 8 teclas brancas (C D E F G A B C2) + **4 músicas prontas**: Parabéns, Ode à Alegria, Brilha Brilha e Jingle Bells. Auto Play toca Parabéns.
 - **Ênfase:** **slider Tamanho 0,5x–3,0x** (com casas decimais) + botões **Pequeno 0.5x / Normal 1x / Gigante 3x** + Crescer (+) / Encolher (−) / Reset (1x). **v2.2: agora usa o `Model:ScaleTo` oficial do Roblox como método principal (funciona R6 E R15)**, mais BodyScale + HumanoidDescription (R15). O tamanho replica pro servidor — os outros jogadores veem. Rótulo "Tamanho atual: 1.50x" mostra o tamanho na hora. Reaplica no respawn.
-- **Mais:** Teletransportes rápidos (edita os `Vector3` no código p/ os pontos do teu mapa) e **Gravidade** (0–300, padrão 196.2).
+- **Mais:** Teletransportes rápidos (edita os `Vector3` no código p/ os pontos do teu mapa), **Gravidade** (0–300, padrão 196.2) e **Sons de Terror** (v2.3).
+  - **Sons de Terror (v2.3):** botão **"Sons de Terror: ON/OFF"**. Ligado, toca um som de terror em loop ("Scary Ambience", ID público 1835337424) preso no teu personagem (HumanoidRootPart), volume 5, alcance ~60 studs — **os outros jogadores perto de ti escutam o som vindo de ti**, porque o teu personagem é replicado pro servidor. Desligado, o som para e é destruído. Se tu respawnar com o som ligado, ele recria no personagem novo.
 - **Sobre:** sobre o painel.
 
-## Teste local v2.2 — 97 PASS, 0 FAIL
+## Teste local v2.3 — 107 PASS, 0 FAIL
 
 Testado de verdade, não só olhado: baixei o **Luau oficial 0.749** (github.com/luau-lang/luau) e rodei o NJ_GP.lua dentro de um harness com mocks do Roblox (game, workspace, Players, Humanoid, Camera, eventos, PathfindingService, Model:ScaleTo, etc.) em `/tmp/njgp-test/`. O harness liga e desliga cada toggle e confere o efeito e a limpeza.
 
-**Passou (97 checks):** tudo da v2.1 (load/toast/painel; Voar on/off; Atravessar Paredes; Invisível; ESP; Girar; Ctrl+Clique; Selfie; Flashback; Teleportar Spawn; sliders; Teleportar p/ jogador; Espectar + respawn do alvo; Grudar cabeça/costas/seguir/soltar; Fantasma; Monstro; Homem-Aranha; Magnet/Furacão; Emotes; Piano; Clone de avatar; Robô Gigante; respawn com Voar/Invisível/Fantasma ligados; minimizar/fechar) **mais os novos da v2.2:** **Tamanho** (slider 2.375x + ScaleTo aplicado + rótulo "Tamanho atual"), **Piloto Automático** (anda de verdade até o amigo com pathfinding, segue o amigo quando ele anda, pathfinding falha → anda direto, desliga e para, vagueia sem ninguém perto), **caveira perto do botão de pular** (canto inferior direito, 48×48, anel vermelho) e **tema v2.2 preto + vermelho**.
-
-**Bugs achados e corrigidos pelo teste da v2.2:**
-1. **Piloto não seguia de verdade (v2.1):** o MoveTo era chamado todo frame (o Humanoid reiniciava o caminho sem parar), alvo a menos de 4 studs fazia ele vaguear pra longe, e alvo a mais de 30 studs era ignorado. Reescrito com PathfindingService (caminho + waypoints), fica perto do amigo ao chegar, e re-escolhe o alvo a cada 2s com relógio acumulado.
-2. **Tamanho não funcionava em R6 (v2.1):** só usava BodyScale, que não existe em R6, e o código voltava sem fazer nada. Agora o `Model:ScaleTo` é o primeiro método (R6 e R15), com BodyScale + HumanoidDescription como reforço.
-3. **Rótulo do tamanho colidia com o do slider:** o rótulo "Tamanho: 1.00x" e o rótulo do slider "Tamanho: ..." começavam igual e o teste achava o errado. Renomeado para "Tamanho atual: 1.00x".
-4. **Harness:** o Luau standalone não deixa dar `yield` no thread principal — o `combined.luau` agora roda o NJ_GP dentro de um `task.spawn`. O mock ganhou PathfindingService, `Model:ScaleTo`, `MoveToFinished` e simulação de movimento (o `MoveTo` anda de verdade no mock).
+**Passou (107 checks):** tudo da v2.2 (97 checks, sem regressão) **mais os 10 novos da v2.3:** **tela de carregamento** (existe, some depois da entrada, mostra "NJ GP" e "@0neajx"), **Sons de Terror** (som criado no HumanoidRootPart, loop ligado, volume 5, tocando, ID 1835337424; desligar destrói; respawn recria no personagem novo) e **painel na versão v2.3**.
 
 **O que o teste local NÃO prova (honesto):** não foi rodado dentro do Roblox de verdade (não há Roblox Studio nesta VM). O mock não simula física real, posse de rede (network ownership), latência, nem o servidor do jogo. Ou seja: os botões, os estados on/off, as limpezas e a lógica estão provados; o comportamento dentro de um jogo real (principalmente Magnet/Furacão/Robô, que mexem em partes do mapa) ainda precisa do teste do Jean no celular.
 
 ## Limites honestos (lê isso)
 
+- **Sons de Terror — os outros escutam?** O som fica dentro do teu personagem, que é replicado pro servidor, então quem está perto (até ~60 studs) escuta o som vindo de ti — **nos teus jogos, onde tu controla o áudio**. Em jogo de fora o servidor pode mutar o asset ou limitar o som. E o ID usado é um asset público ("Scary Ambience", 1835337424, citado em várias listas de IDs de terror); se o Roblox mutar ou remover esse asset um dia, o som só não toca — o painel não quebra (tudo em pcall). O sinal de entrada usa o "Horror Jumpscare" (6754147732), mesma ressalva.
 - **Tamanho / Monstro / Avatar:** usam `Model:ScaleTo` + BodyScale + HumanoidDescription, que replicam pro servidor e os outros jogadores veem — **na maioria dos jogos**. Alguns jogos resetam a escala ou o avatar no servidor (script do jogo); nesses, nenhum painel consegue segurar o tamanho. Não é 100% garantido em todo jogo.
 - **Magnet / Furacão / Robô Gigante:** o cliente só consegue mover parte do mapa que ele tem posse de rede (network ownership). Nos TEUS jogos tu controla isso (as partes podem ser tuas); em jogo dos outros o servidor pode ignorar e a parte volta pro lugar.
 - **Emotes:** o set grátis do Roblox são só os 7 emotes acima. Emotes comprados do catálogo têm IDs próprios e precisam ser do jogador.
@@ -89,7 +85,7 @@ Se o código for atualizado no GitHub, o mesmo loadstring já pega a versão nov
 
 1. Entra no teu jogo, num servidor privado só teu
 2. Abre o Delta, cola o loadstring acima e aperta Execute
-3. Aparece "💀 NJ GP entrou", toca o som e o painel abre
+3. Aparece a tela de carregamento "NJ GP" com @0neajx, depois "💀 NJ GP entrou" com o sinal alto e o painel abre
 
 ## Editar os teleports
 

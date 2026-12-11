@@ -1,5 +1,5 @@
 -- ============================================================
---  NJ GP v2.2  |  Painel de testes para os TEUS jogos
+--  NJ GP v2.3  |  Painel de testes para os TEUS jogos
 --  Mobile-first: pequeno, preto semi-transparente, vermelho.
 --  Feito para Roblox Studio / servidor privado dos teus jogos.
 --  Uso: testar, debugar e apresentar os teus jogos.
@@ -15,7 +15,8 @@
 --  COMO USAR COM O DELTA (SO NOS TEUS JOGOS / PRIVADO):
 --  1. Entra no teu jogo, num servidor privado so teu
 --  2. Abre o Delta, cola o loadstring e aperta Execute
---  3. Aparece "NJ GP entrou", toca um som, o painel abre
+--  3. Aparece a tela de carregamento "NJ GP" com @0neajx (~2.5s),
+--     depois "NJ GP entrou" com um sinal alto e o painel abre
 --  4. "-" esconde e mostra um botaozinho redondo "💀" perto do botao de pular
 --  5. RightShift (PC) tambem abre / fecha
 -- ============================================================
@@ -46,7 +47,7 @@ local state = {
 	fly = false, noclip = false, invisible = false, esp = false,
 	spin = false, ctrlClickTP = false, selfie = false, spectate = false,
 	magnet = false, hurricane = false, wallClimb = false, monster = false,
-	ghost = false, robot = false, autopilot = false,
+	ghost = false, robot = false, autopilot = false, horror = false,
 	walkSpeed = 16, jumpPower = 50, animSpeed = 1, flySpeed = 50,
 	gravity = 196.2, bodyScale = 1,
 }
@@ -74,6 +75,7 @@ local autoDirTime = 0
 local autoLastPos = nil
 local autoStuckTime = 0
 local mySavedDescription = nil -- HumanoidDescription original (p/ voltar ao avatar)
+local horrorSound = nil -- som de terror em loop (pai = HumanoidRootPart)
 
 -- ---------- HELPERS DE PERSONAGEM (sempre re-busca, nunca guarda morto) ----------
 local function getCharacter()
@@ -163,16 +165,91 @@ toastLabel.TextSize = 13
 toastLabel.TextColor3 = C.text
 toastLabel.Parent = toast
 
--- som curtinho de entrada (som interno do Roblox, pcall)
-local function playJoinSound()
+-- ---------- TELA DE CARREGAMENTO (tela cheia, ~2.5s) ----------
+local loading = Instance.new("Frame")
+loading.Name = "Loading"
+loading.Size = UDim2.new(1, 0, 1, 0)
+loading.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+loading.BackgroundTransparency = 0
+loading.BorderSizePixel = 0
+loading.Visible = true
+loading.Parent = screenGui
+
+local loadSkull = Instance.new("TextLabel")
+loadSkull.Size = UDim2.new(0, 120, 0, 70)
+loadSkull.Position = UDim2.new(0.5, -60, 0.5, -130)
+loadSkull.BackgroundTransparency = 1
+loadSkull.Text = "💀"
+loadSkull.Font = Enum.Font.GothamBold
+loadSkull.TextSize = 56
+loadSkull.TextColor3 = C.text
+loadSkull.Parent = loading
+
+local loadTitle = Instance.new("TextLabel")
+loadTitle.Size = UDim2.new(0, 300, 0, 60)
+loadTitle.Position = UDim2.new(0.5, -150, 0.5, -60)
+loadTitle.BackgroundTransparency = 1
+loadTitle.Text = "NJ GP"
+loadTitle.Font = Enum.Font.GothamBlack
+loadTitle.TextSize = 44
+loadTitle.TextColor3 = C.btnOn
+loadTitle.Parent = loading
+
+local loadHandle = Instance.new("TextLabel")
+loadHandle.Size = UDim2.new(0, 300, 0, 28)
+loadHandle.Position = UDim2.new(0.5, -150, 0.5, 0)
+loadHandle.BackgroundTransparency = 1
+loadHandle.Text = "@0neajx"
+loadHandle.Font = Enum.Font.GothamBold
+loadHandle.TextSize = 18
+loadHandle.TextColor3 = C.text
+loadHandle.Parent = loading
+
+local loadBarBg = Instance.new("Frame")
+loadBarBg.Size = UDim2.new(0, 220, 0, 10)
+loadBarBg.Position = UDim2.new(0.5, -110, 0.5, 44)
+loadBarBg.BackgroundColor3 = C.btn
+loadBarBg.BorderSizePixel = 0
+loadBarBg.Parent = loading
+corner(loadBarBg, 5)
+local loadFill = Instance.new("Frame")
+loadFill.Size = UDim2.new(0, 0, 1, 0)
+loadFill.BackgroundColor3 = C.btnOn
+loadFill.BorderSizePixel = 0
+loadFill.Parent = loadBarBg
+corner(loadFill, 5)
+
+local loadingLabel = Instance.new("TextLabel")
+loadingLabel.Size = UDim2.new(0, 300, 0, 22)
+loadingLabel.Position = UDim2.new(0.5, -150, 0.5, 62)
+loadingLabel.BackgroundTransparency = 1
+loadingLabel.Text = "Carregando..."
+loadingLabel.Font = Enum.Font.Gotham
+loadingLabel.TextSize = 14
+loadingLabel.TextColor3 = C.muted
+loadingLabel.Parent = loading
+
+-- som ALTO de entrada: sinal de "ligou" (stinger de terror, som
+-- publico do Roblox; se o jogo mutar o asset, so nao toca — pcall)
+local function playStartupSound()
 	pcall(function()
 		local s = Instance.new("Sound")
-		s.SoundId = "rbxasset://sounds/electronicpianosound.mp3"
-		s.Volume = 0.6
-		s.PlaybackSpeed = 2
+		s.SoundId = "rbxassetid://6754147732" -- Horror Jumpscare
+		s.Volume = 3
+		s.PlaybackSpeed = 1
 		s.Parent = PlayerGui
 		s:Play()
-		task.delay(2, function() pcall(function() s:Destroy() end) end)
+		task.delay(3, function() pcall(function() s:Destroy() end) end)
+	end)
+	-- reforco: som interno do Roblox, sempre disponivel
+	pcall(function()
+		local s2 = Instance.new("Sound")
+		s2.SoundId = "rbxasset://sounds/electronicpianosound.mp3"
+		s2.Volume = 0.6
+		s2.PlaybackSpeed = 2
+		s2.Parent = PlayerGui
+		s2:Play()
+		task.delay(2, function() pcall(function() s2:Destroy() end) end)
 	end)
 end
 
@@ -211,7 +288,7 @@ local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -80, 1, 0)
 title.Position = UDim2.new(0, 10, 0, 0)
 title.BackgroundTransparency = 1
-title.Text = "💀 NJ GP  v2.2"
+title.Text = "💀 NJ GP  v2.3"
 title.Font = Enum.Font.GothamBold
 title.TextSize = 13
 title.TextColor3 = C.text
@@ -627,6 +704,52 @@ local function toggleSpin()
 		if spinConn then spinConn:Disconnect() spinConn = nil end
 	end
 	return state.spin
+end
+
+-- SONS DE TERROR (loop no personagem, os outros escutam)
+-- O som fica dentro do HumanoidRootPart do TEU personagem: como o
+-- personagem e replicado pro servidor, quem esta perto escuta o som
+-- vindo de ti. Funciona melhor nos teus jogos; em jogo de fora o
+-- servidor pode mutar o asset ou limitar o alcance do som.
+-- ID: "Scary Ambience" (1835337424), som de terror publico do Roblox,
+-- citado em varias listas de IDs de terror. Se o asset estiver mutado
+-- ou indisponivel naquele jogo, o som so nao toca (pcall, sem erro).
+local HORROR_SOUND_ID = "rbxassetid://1835337424"
+local function stopHorrorSound()
+	if horrorSound then
+		pcall(function() horrorSound:Stop() horrorSound:Destroy() end)
+		horrorSound = nil
+	end
+	-- limpa qualquer som velho que tenha ficado no personagem atual
+	local char = getCharacterNow()
+	if char then
+		local r = char:FindFirstChild("HumanoidRootPart")
+		if r then
+			local old = r:FindFirstChild("NJGP_Horror")
+			if old then pcall(function() old:Destroy() end) end
+		end
+	end
+end
+local function startHorrorSound()
+	stopHorrorSound()
+	safe(function()
+		local root = getRoot()
+		local s = Instance.new("Sound")
+		s.Name = "NJGP_Horror"
+		s.SoundId = HORROR_SOUND_ID
+		s.Volume = 5
+		s.Looped = true
+		s.RollOffMinDistance = 5
+		s.RollOffMaxDistance = 60
+		s.Parent = root
+		s:Play()
+		horrorSound = s
+	end)
+end
+local function toggleHorror()
+	state.horror = not state.horror
+	if state.horror then startHorrorSound() else stopHorrorSound() end
+	return state.horror
 end
 
 local function toggleCtrlClickTP()
@@ -1891,13 +2014,16 @@ do
 		state.gravity = v
 		workspace.Gravity = v
 	end)
+	addLabel(tab, "Sons de terror:")
+	addToggle(tab, "Sons de Terror", function() return state.horror end, toggleHorror)
+	addSub(tab, "Toca um som de terror em loop no teu personagem — os outros jogadores perto de ti escutam. Desliga p/ parar o som. Funciona melhor nos teus jogos.")
 	addSub(tab, "Edita os Vector3 acima p/ os pontos do teu mapa.")
 end
 
 -- SOBRE
 do
 	local tab = tabs["Sobre"]
-	addLabel(tab, "NJ GP v2.2 💀")
+	addLabel(tab, "NJ GP v2.3 💀")
 	addSub(tab, "Painel de testes p/ os teus jogos no Roblox Studio. Criado p/ o Jean. Use só nos teus jogos e em servidor privado. RightShift abre / fecha.")
 end
 
@@ -1936,6 +2062,9 @@ LocalPlayer.CharacterAdded:Connect(function(char)
 		workspace.Gravity = state.gravity
 		if state.bodyScale ~= 1 then setBodyScale(state.bodyScale) end
 		if state.invisible then task.wait(0.2) applyInvisible() end
+		-- sons de terror: o som velho morreu com o personagem velho;
+		-- recria no personagem novo se ainda estiver ligado
+		if state.horror then startHorrorSound() end
 		-- fly: o personagem novo nao tem BodyVelocity; recria
 		if state.fly then startFlyPhysics() end
 		-- fantasma: reaplica a transparencia no personagem novo;
@@ -1960,9 +2089,21 @@ task.spawn(function()
 end)
 
 -- ---------- SEQUENCIA DE ENTRADA ----------
+-- 1) tela de carregamento ~2.5s (bolinhas + barra + @0neajx)
+-- 2) some o loading, aparece o toast "NJ GP entrou" e toca o sinal alto
+-- 3) abre o painel
+print("[NJ GP] v2.3 carregado.")
+local loadDots = {"Carregando.", "Carregando..", "Carregando..."}
+for i = 1, 25 do
+	loadingLabel.Text = loadDots[(i % 3) + 1]
+	loadFill.Size = UDim2.new(i / 25, 0, 1, 0)
+	task.wait(0.1)
+end
+loadingLabel.Text = "Carregando..."
+loadFill.Size = UDim2.new(1, 0, 1, 0)
+loading.Visible = false
 toast.Visible = true
-playJoinSound()
-print("[NJ GP] v2.2 carregado.")
-task.wait(1.5)
+playStartupSound()
+task.wait(1.2)
 toast.Visible = false
 showPanel()
